@@ -107,3 +107,11 @@ install_fnm_node22() {
   ln -sfn "$fnm_bin/npm" "$HOME/.local/bin/npm"
   ln -sfn "$fnm_bin/npx" "$HOME/.local/bin/npx"
 }
+
+install_uv() {
+  if ! command -v uv >/dev/null 2>&1; then
+    log "Installing uv"
+    curl -fsSL https://astral.sh/uv/install.sh \
+      | env UV_INSTALL_DIR="$HOME/.local/bin" UV_NO_MODIFY_PATH=1 sh
+  fi
+}
