@@ -85,7 +85,7 @@ main() {
 
   if ! "$SKIP_BUILD"; then
     git_sync "https://github.com/ggml-org/llama.cpp.git" "$HOME/src/llama.cpp"
-    cmake_build_and_link "$HOME/src/llama.cpp" "llama-server llama-cli" \
+    cmake_build_and_link "$HOME/src/llama.cpp" "llama-server llama-cli llama-tts" \
       -DCMAKE_CUDA_COMPILER="$nvcc_bin" \
       -DGGML_CUDA=ON \
       -DCMAKE_CUDA_ARCHITECTURES="$cuda_arch"
@@ -100,6 +100,7 @@ main() {
 
   install_llama_swap
   install_fnm_node22
+  install_uv
 
   log "Ubuntu setup complete. Run $SCRIPTS_DIR/checks/host.sh to verify."
 }

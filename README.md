@@ -9,7 +9,7 @@ It combines local LLM, vision, image generation, text-to-speech, and programmati
 - **Unified AI Inference Gateway (`llama-swap`):** A single OpenAI-compatible API endpoint (`127.0.0.1:8080`) that automatically loads, unloads, and swaps models on demand across:
   - **Text & Vision LLMs** via `llama.cpp` (`llama-server`)
   - **Image Generation** via `stable-diffusion.cpp` (`sd-server`)
-  - **Text-to-Speech (TTS)** via `Qwen3-TTS` (CUDA container on Linux, `uv` venv on macOS)
+    - **Text-to-Speech (TTS)** via native `llama.cpp` (`llama-server` / `llama-tts`) running Qwen3-TTS GGUF models with CUDA on Ubuntu and Metal on macOS, without Docker or Python TTS virtual environments.
 - **Hardware-Accelerated Video Rendering (`remotion/`):** A local Fastify render worker (`127.0.0.1:3001`) that turns structured storyboards, generated images, and synthesized voiceovers into rendered `.mp4` videos using Remotion and `ffmpeg`.
 - **MCP Server & CLI (`mcp-server/`):** A local `stdio` Model Context Protocol server (`server-mcp`) and CLI (`server-render`) so coding agents and editors can trigger multi-modal generation and video renders directly.
 - **Portable Setup & Verification (`scripts/` & `configs/`):** Idempotent installers, health/smoke-test checks, service templates (`systemd --user` / `launchd`), and client config templates.
