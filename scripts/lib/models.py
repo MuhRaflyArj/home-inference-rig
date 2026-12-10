@@ -77,10 +77,10 @@ def download_file(
 ):
     dest = dest_dir / filename
     if not force and dest.is_file() and dest.stat().st_size > 0:
-        print(f"Download skipped: {name} | {repo} :: {filename} -> {dest}")
+        print(f"[Download] skipped: {name} | {repo} :: {filename} -> {dest}")
         return
 
-    print(f"Download model: {name} | {repo} :: {filename} -> {dest}")
+    print(f"[Download] downloading: {name} | {repo} :: {filename} -> {dest}")
     dest_dir.mkdir(parents=True, exist_ok=True)
     hf_hub_download(
         repo_id=repo,
