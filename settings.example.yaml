@@ -1,0 +1,93 @@
+server:
+  gateway_listen: "127.0.0.1:8080"
+  worker_listen: "127.0.0.1:3001"
+  base_url: "http://127.0.0.1:8080"
+  render_base_url: "http://127.0.0.1:3001"
+  bin_dir: "~/.local/bin"
+  models_dir: "~/models"
+  ram_cache_dir: "/mnt/ramcache"
+
+gateway:
+  health_check_timeout: 600
+  model_ttl: 1800
+
+groups:
+  heavy:
+    swap: true
+    exclusive: true
+  light:
+    swap: false
+    exclusive: false
+
+models:
+  qwen3.8-27b:
+    enabled: true
+    profile: "llm"
+    engine: "llama-server"
+    group: "heavy"
+    cache_mode: "ram"
+    source:
+      repo: "unsloth/Qwen3.8-27B-GGUF"
+      files: ["Qwen3.8-27B-UD-Q3_K_XL.gguf"]
+      subdir: "llm/Qwen3.8-27B-GGUF"
+    params:
+      model_file: "Qwen3.8-27B-UD-Q3_K_XL.gguf"
+      context_window: 32768
+      gpu_layers: 99
+      flash_attention: true
+      kv_cache_type: "q8_0"
+      jinja: true
+      reasoning_format: "deepseek"
+
+  qwen3.8-27b-vision:
+    enabled: true
+    profile: "llm"
+    engine: "llama-server"
+    group: "heavy"
+    cache_mode: "ram"
+    source:
+      repo: "unsloth/Qwen3.8-27B-GGUF"
+      files: ["Qwen3.8-27B-UD-Q3_K_XL.gguf", "mmproj-F16.gguf"]
+      subdir: "llm/Qwen3.8-27B-GGUF"
+    params:
+      model_file: "Qwen3.8-27B-UD-Q3_K_XL.gguf"
+      context_window: 32768
+      gpu_layers: 99
+      flash_attention: true
+      kv_cache_type: "q8_0"
+      jinja: true
+      reasoning_format: "deepseek"
+  
+  kev-9b-v2:
+    enabled: true
+    profile: "llm"
+    engine: "llama-server"
+    group: "light"
+    cache_mode: "ram"
+    source:
+      repo: "mradermacher/kev-9b-merged-GGUF"
+      files: ["kev-9b-merged.Q4_K_M.gguf"]
+      subdir: "llm/kev-9b-merged-GGUF"
+    params:
+      model_file: "kev-9b-merged.Q4_K_M.gguf"
+      context_window: 16384
+      gpu_layers: 99
+      flash_attention: true
+      kv_cache_type: "q8_0"
+      jinja: true
+
+defaults:
+  chat_model: "qwen3.8-27b"
+  vision_model: "qwen3.8-27b-vision"
+  light_chat_model: "kev-9b-v2"
+  embedding_model: "qwen3-vl-embedding-2b"
+  tts_model: "qwen3-tts"
+  image_model: "flux"
+
+modules:
+  remotion:
+    enabled: false
+    hw_accel: true
+    video_bitrate: "5M"
+    job_retention_days: 30
+    output_dir: "remotion/out"
