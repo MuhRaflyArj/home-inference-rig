@@ -9,3 +9,6 @@ build/
 Thumbs.db
 *.log
 AGENTS.md
+settings.yaml
+configs/llama-swap/config.generated.yaml
+*__pycache__
