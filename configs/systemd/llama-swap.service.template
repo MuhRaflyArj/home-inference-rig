@@ -1,0 +1,18 @@
+
+[Unit]
+Description=Home Inference Rig - llama-swap Gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=__REPO_ROOT__
+EnvironmentFile=__ENV_FILE__
+Environment="PATH=__BIN_DIR__:/usr/local/bin:/usr/bin:/bin"
+Environment="RAM_CACHE_DIR=__RAM_CACHE_DIR__"
+ExecStart="__BIN_DIR__/llama-swap" -config "__CONFIG_PATH__" -listen __GATEWAY_LISTEN__
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target
