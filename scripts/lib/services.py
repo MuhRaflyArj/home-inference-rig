@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.10"
+# dependencies = [
+#   "pyyaml>=6.0",
+#   "python-dotenv>=1.0",
+# ]
+# ///
+
+from __future__ import annotations
+
+import getpass
+import os
+import platform
+import shutil
+import socket
+import subprocess
+import time
+from pathlib import Path
+from xml.sax.saxutils import escape as xml_escape
+
+import yaml
+from dotenv import load_dotenv
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+CONFIG_PATH = REPO_ROOT / "configs" / "llama-swap" / "config.generated.yaml"
+ENV_PATH = REPO_ROOT / ".env"
+
+def load_config() -> dict:
+    settings = REPO_ROOT / "settings.yaml"
+    if not settings.is_file():
+        shutil.copyfile(REPO_ROOT / "settings.example.yaml", settings)
+        print("[services] Created settings.yaml from settings.example.yaml")
+
+    return yaml.safe_load(settings.read_text(encoding="utf-8"))
+
+def parse_listen(address: str) -> tuple[str, int]:
+    ip, sep, port_str = address.strip().rpartition(":")
+    if not sep or ip != "127.0.0.1" or not port_str.isdigit() or not 1 <= int(port_str) <= 65535:
+        raise SystemExit(f"[services] ERROR: server.gateway_listen must be 127.0.0.1:<port>, got '{address}'")
+
+    return ip, int(port_str)
+
+
+def render(template: Path, subs: dict[str, str], *, xml: bool = False) -> str:
+    text = template.read_text(encoding="utf-8")
+    for k, v in subs.items():
+        text = text.replace(f"__{k}__", xml_escape(v) if xml else v)
+    return text
+
+
+def wait_for_port(host: str, port: int, timeout: float = 10.0) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            with socket.create_connection((host, port), timeout=0.5):
+                return
+        except OSError:
+            time.sleep(0.25)
+
+    raise SystemExit(f"[services] ERROR: gateway not listening on {host}:{port} after {timeout:.0f}s")
+
+
+def install_linux(cfg: dict, bin_dir: Path, ram_cache_dir: Path, listen: str, port: int):
+    uses_ram = any(m.get("enabled") and m.get("cache_mode") == "ram" for m in cfg.get("models", {}).values())
+    if uses_ram and not ram_cache_dir.is_dir():
+        print(f"[services] WARN: cache_mode: ram enabled, but {ram_cache_dir} does not exist yet")
+
+    unit = Path.home() / ".config/systemd/user/llama-swap.service"
+    unit.parent.mkdir(parents=True, exist_ok=True)
+
+    unit.write_text(
+        render(
+            REPO_ROOT / "configs/systemd/llama-swap.service.template",
+            {
+                "REPO_ROOT": str(REPO_ROOT),
+                "ENV_FILE": str(ENV_PATH),
+                "BIN_DIR": str(bin_dir),
+                "RAM_CACHE_DIR": str(ram_cache_dir),
+                "CONFIG_PATH": str(CONFIG_PATH),
+                "GATEWAY_LISTEN": listen,
+            },
+        ),
+        encoding="utf-8",
+    )
+
+    print(f"[services] Wrote {unit}")
+
+    subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
+    subprocess.run(["systemctl", "--user", "enable", unit.name], check=True)
+    subprocess.run(["systemctl", "--user", "restart", unit.name], check=True)
+
+    linger = subprocess.run(
+        ["loginctl", "enable-linger", getpass.getuser()],
+        capture_output=True,
+        text=True,
+    )
+
+    if linger.returncode != 0:
+        print(f"[services] WARN: loginctl enable-linger failed: {(linger.stderr or linger.stdout).strip()}")
+
+    subprocess.run(["systemctl", "--user", "is-active", "--quiet", unit.name], check=True)
+    wait_for_port("127.0.0.1", port)
+
+    print(f"[services] {unit.name} active on {listen}")
+
+def install_macos(bin_dir: Path, listen: str, port: int):
+    label = "com.home-inference-rig.llama-swap"
+    plist = Path.home() / f"Library/LaunchAgents/{label}.plist"
+    log_path = Path.home() / "Library/Logs/home-inference-rig/llama-swap.log"
+
+    plist.parent.mkdir(parents=True, exist_ok=True)
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+
+    plist.write_text(
+        render(
+            REPO_ROOT / f"configs/launchd/{label}.plist.template",
+            {
+                "REPO_ROOT": str(REPO_ROOT),
+                "ENV_FILE": str(ENV_PATH),
+                "BIN_DIR": str(bin_dir),
+                "CONFIG_PATH": str(CONFIG_PATH),
+                "GATEWAY_LISTEN": listen,
+                "LOG_PATH": str(log_path),
+            },
+            xml=True,
+        ),
+        encoding="utf-8",
+    )
+
+    print(f"[services] Wrote {plist}")
+
+    domain = f"gui/{os.getuid()}"
+    subprocess.run(["launchctl", "bootout", domain, str(plist)], capture_output=True)
+    subprocess.run(["launchctl", "bootstrap", domain, str(plist)], check=True)
+    subprocess.run(["launchctl", "kickstart", "-k", f"{domain}/{label}"], check=True)
+    subprocess.run(["launchctl", "print", f"{domain}/{label}"], check=True, stdout=subprocess.DEVNULL)
+
+    wait_for_port("127.0.0.1", port)
+    print(f"[services] {label} active on {listen} (logs: {log_path})")
+
+def main() -> None:
+    system = platform.system()
+    if system not in ("Linux", "Darwin"):
+        raise SystemExit(f"[services] ERROR: unsupported OS: {system}")
+
+    cfg = load_config()
+    server = cfg["server"]
+    host, port = parse_listen(str(server.get("gateway_listen", "127.0.0.1:8080")))
+    bin_dir = Path(server["bin_dir"]).expanduser().resolve()
+    ram_cache_dir = Path(server["ram_cache_dir"]).expanduser().resolve()
+
+    if not CONFIG_PATH.is_file() or not ENV_PATH.is_file():
+        print("[services] Gateway config or .env missing: running scripts/install/gateway.sh")
+        subprocess.run([str(REPO_ROOT / "scripts/install/gateway.sh")], check=True)
+
+    os.chmod(ENV_PATH, 0o600)
+    load_dotenv(ENV_PATH)
+    if not os.environ.get("SERVER_API_KEY", "").strip():
+        raise SystemExit("[services] ERROR: SERVER_API_KEY is missing or empty in .env")
+
+    if not os.access(bin_dir / "llama-swap", os.X_OK):
+        raise SystemExit(f"[services] ERROR: llama-swap not found in {bin_dir}. Run scripts/install/core.sh first.")
+
+    if system == "Linux":
+        install_linux(cfg, bin_dir, ram_cache_dir, f"{host}:{port}", port)
+    else:
+        install_macos(bin_dir, f"{host}:{port}", port)
+
+
+if __name__ == "__main__":
+    main()
+    
+
+
+
