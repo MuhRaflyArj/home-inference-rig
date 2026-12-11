@@ -51,6 +51,7 @@ models:
       subdir: "llm/Qwen3.8-27B-GGUF"
     params:
       model_file: "Qwen3.8-27B-UD-Q3_K_XL.gguf"
+      mmproj_file: "mmproj-F16.gguf"
       context_window: 32768
       gpu_layers: 99
       flash_attention: true
