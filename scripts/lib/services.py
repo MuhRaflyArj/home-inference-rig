@@ -12,6 +12,7 @@ from __future__ import annotations
 import getpass
 import os
 import platform
+import shlex
 import shutil
 import socket
 import subprocess
@@ -20,7 +21,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape as xml_escape
 
 import yaml
-from dotenv import load_dotenv
+from dotenv import dotenv_values
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CONFIG_PATH = REPO_ROOT / "configs" / "llama-swap" / "config.generated.yaml"
@@ -112,15 +113,20 @@ def install_macos(bin_dir: Path, listen: str, port: int):
     plist.parent.mkdir(parents=True, exist_ok=True)
     log_path.parent.mkdir(parents=True, exist_ok=True)
 
+    launch_cmd = (
+        f"set -a && . {shlex.quote(str(ENV_PATH))} && set +a && "
+        f"exec {shlex.quote(str(bin_dir / 'llama-swap'))} "
+        f"-config {shlex.quote(str(CONFIG_PATH))} "
+        f"-listen {shlex.quote(listen)}"
+    )
+
     plist.write_text(
         render(
             REPO_ROOT / f"configs/launchd/{label}.plist.template",
             {
                 "REPO_ROOT": str(REPO_ROOT),
-                "ENV_FILE": str(ENV_PATH),
                 "BIN_DIR": str(bin_dir),
-                "CONFIG_PATH": str(CONFIG_PATH),
-                "GATEWAY_LISTEN": listen,
+                "LAUNCH_CMD": launch_cmd,
                 "LOG_PATH": str(log_path),
             },
             xml=True,
@@ -155,9 +161,9 @@ def main() -> None:
         subprocess.run([str(REPO_ROOT / "scripts/install/gateway.sh")], check=True)
 
     os.chmod(ENV_PATH, 0o600)
-    load_dotenv(ENV_PATH)
-    if not os.environ.get("SERVER_API_KEY", "").strip():
-        raise SystemExit("[services] ERROR: SERVER_API_KEY is missing or empty in .env")
+    api_key = (dotenv_values(ENV_PATH).get("SERVER_API_KEY") or "").strip()
+    if not api_key or api_key == "<token_here>":
+        raise SystemExit("[services] ERROR: SERVER_API_KEY is missing, empty, or placeholder in .env")
 
     if not os.access(bin_dir / "llama-swap", os.X_OK):
         raise SystemExit(f"[services] ERROR: llama-swap not found in {bin_dir}. Run scripts/install/core.sh first.")
@@ -170,7 +176,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-    
-
-
-

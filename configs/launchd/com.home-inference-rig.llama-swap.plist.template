@@ -18,7 +18,7 @@
   <array>
     <string>/bin/sh</string>
     <string>-c</string>
-    <string>set -a &amp;&amp; . "__ENV_FILE__" &amp;&amp; set +a &amp;&amp; exec "__BIN_DIR__/llama-swap" -config "__CONFIG_PATH__" -listen "__GATEWAY_LISTEN__"</string>
+    <string>__LAUNCH_CMD__</string>
   </array>
 
   <key>RunAtLoad</key>
