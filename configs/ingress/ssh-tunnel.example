@@ -1,0 +1,10 @@
+# Forward llama-swap (:8080), Remotion render worker (:3001), and Remotion Studio (:3000)
+# Replace your-user and inference-server.example.com with your server details.
+ssh -N \
+  -o ExitOnForwardFailure=yes \
+  -o ServerAliveInterval=30 \
+  -o ServerAliveCountMax=3 \
+  -L 127.0.0.1:8080:127.0.0.1:8080 \
+  -L 127.0.0.1:3001:127.0.0.1:3001 \
+  -L 127.0.0.1:3000:127.0.0.1:3000 \
+  your-user@inference-server.example.com
