@@ -5,6 +5,8 @@ inference.example.com {
 	@ui path /ui /ui/*
 	respond @ui 403
 
+	redir /render /render/ 308
+
 	handle_path /render/* {
 		reverse_proxy 127.0.0.1:3001 {
 			transport http {
