@@ -65,7 +65,7 @@ def build_cmd(cfg: dict, model: dict) -> str:
     ]
 
     if not use_ram:
-        cmd.append("--no-mmap")
+        cmd.append("--load-mode none")
 
     if p.get("mmproj_file"):
         cmd.append(f"--mmproj {model_dir}/{p['mmproj_file']}")
