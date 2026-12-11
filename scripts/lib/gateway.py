@@ -41,7 +41,12 @@ def ensure_env() -> str:
 
     os.chmod(ENV_PATH, 0o600)
     load_dotenv(ENV_PATH)
-    return os.environ.get("SERVER_API_KEY", "").strip()
+
+    api_key = os.environ.get("SERVER_API_KEY", "").strip()
+    if not api_key:
+        raise SystemExit("[gateway] ERROR: SERVER_API_KEY is missing or empty in .env")
+
+    return api_key
 
 def runtime_path(p: str) -> str:
     p = p.rstrip("/")
