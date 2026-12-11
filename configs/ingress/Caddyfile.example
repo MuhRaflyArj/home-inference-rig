@@ -1,0 +1,26 @@
+# Replace inference.example.com with your domain.
+# /ui is blocked by default; add `not remote_ip private_ranges` (or basic_auth) to allow it.
+
+inference.example.com {
+	@ui path /ui /ui/*
+	respond @ui 403
+
+	handle_path /render/* {
+		reverse_proxy 127.0.0.1:3001 {
+			transport http {
+				read_timeout 600s
+				write_timeout 600s
+			}
+		}
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:8080 {
+			flush_interval -1
+			transport http {
+				read_timeout 600s
+				write_timeout 600s
+			}
+		}
+	}
+}

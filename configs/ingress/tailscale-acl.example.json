@@ -1,0 +1,18 @@
+{
+  "tagOwners": {
+    "tag:inference-server": ["autogroup:admin"],
+    "tag:inference-client": ["autogroup:admin"]
+  },
+  "grants": [
+    {
+      "src": ["autogroup:admin"],
+      "dst": ["tag:inference-server"],
+      "ip": ["tcp:443", "tcp:22"]
+    },
+    {
+      "src": ["tag:inference-client"],
+      "dst": ["tag:inference-server"],
+      "ip": ["tcp:443"]
+    }
+  ]
+}
