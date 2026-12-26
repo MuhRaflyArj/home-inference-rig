@@ -85,10 +85,13 @@ models:
     cache_mode: "ram"
     source:
       repo: "ggml-org/Qwen3-TTS-12Hz-1.7B-Base-GGUF"
-      files: ["Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf"]
+      files:
+        - "Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf"
+        - "mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf"
       subdir: "tts/Qwen3-TTS-12Hz-1.7B-Base-GGUF"
     params:
       model_file: "Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf"
+      mmproj_file: "mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf"
       gpu_layers: 99
       voices_dir: "~/models/tts/voices"
       default_lang: "english"
