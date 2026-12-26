@@ -146,7 +146,7 @@ def fetch_running(base_url: str, api_key: str, timeout: float) -> set[str]:
         if not isinstance(item, dict):
             continue
         model_id = item.get("model") or item.get("id")
-        if model_id and item.get("state") != "stopped":
+        if model_id and item.get("state") == "ready":
             running.add(str(model_id))
     return running
 
@@ -297,6 +297,8 @@ def check_vision(base_url: str, api_key: str, timeout: float, model: str | None)
     content = (msg.get("content") or "").strip()
     if not content:
         raise RuntimeError(f"{model} returned empty content")
+    if "red" not in content.lower():
+        raise RuntimeError(f"{model} did not identify the solid red test image: {content[:60]!r}")
 
     return f"{model} -> {content[:60]!r}"
 
