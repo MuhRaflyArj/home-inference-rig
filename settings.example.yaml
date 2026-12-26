@@ -77,6 +77,22 @@ models:
       kv_cache_type: "q8_0"
       jinja: true
 
+  qwen3-tts:
+    enabled: true
+    profile: "tts"
+    engine: "llama-server"
+    group: "light"
+    cache_mode: "ram"
+    source:
+      repo: "ggml-org/Qwen3-TTS-12Hz-1.7B-Base-GGUF"
+      files: ["Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf"]
+      subdir: "tts/Qwen3-TTS-12Hz-1.7B-Base-GGUF"
+    params:
+      model_file: "Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf"
+      gpu_layers: 99
+      voices_dir: "~/models/tts/voices"
+      default_lang: "english"
+
 defaults:
   chat_model: "qwen3.8-27b"
   vision_model: "qwen3.8-27b-vision"

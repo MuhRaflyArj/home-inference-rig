@@ -20,6 +20,7 @@ import yaml
 from huggingface_hub import hf_hub_download
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+MODEL_DIR_PARAMS = ("voices_dir",)
 
 @dataclass
 class DownloadItem:
@@ -90,6 +91,27 @@ def download_file(
         force_download=force,
     )
 
+def ensure_dirs(cfg: dict, profiles: set[str]) -> None:
+    seen = set()
+    
+    for model in cfg["models"].values():
+        if not model.get("enabled") or (profiles and model["profile"] not in profiles):
+            continue
+
+        params = model.get("params", {})
+        for key in MODEL_DIR_PARAMS:
+            raw_dir = params.get(key)
+            
+            if not raw_dir:
+                continue
+            
+            target = Path(raw_dir).expanduser().resolve()
+            if target not in seen:
+                seen.add(target)
+                target.mkdir(parents=True, exist_ok=True)
+                
+                print(f"[models] {key} ready: {target}")
+
 def main():
     args = parse_args()
     cfg = load_config()
@@ -103,6 +125,8 @@ def main():
             cleaned = part.strip()
             if cleaned:
                 profiles.add(cleaned)
+
+    ensure_dirs(cfg, profiles)
 
     for name, repo, filename, dest_dir in iter_files(cfg, models_dir, profiles):
         download_file(name, repo, filename, dest_dir, token, args.force)
