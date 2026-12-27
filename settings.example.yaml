@@ -96,6 +96,28 @@ models:
       voices_dir: "~/models/tts/voices"
       default_lang: "english"
 
+  flux:
+    enabled: true
+    profile: "image"
+    engine: "sd-server"
+    group: "heavy"
+    cache_mode: "ram"
+    sources:
+      - repo: "leejet/flux-3-image-klein-GGUF"
+        files: ["flux3-image-klein-Q8_0.gguf"]
+        subdir: "image/flux3-klein"
+      - repo: "Qwen/Qwen3-VL-4B-Instruct-GGUF"
+        files: ["Qwen3VL-4B-Instruct-Q4_K_M.gguf"]
+        subdir: "image/flux3-klein"
+      - repo: "Comfy-Org/Flux-2-Klein-4B"
+        files: ["split_files/vae/flux2-vae.safetensors"]
+        subdir: "image/flux3-klein"
+    params:
+      diffusion_model: "image/flux3-klein/flux3-image-klein-Q8_0.gguf"
+      llm: "image/flux3-klein/Qwen3VL-4B-Instruct-Q4_K_M.gguf"
+      vae: "image/flux3-klein/split_files/vae/flux2-vae.safetensors"
+      diffusion_fa: true
+
 defaults:
   chat_model: "qwen3.8-27b"
   vision_model: "qwen3.8-27b-vision"
