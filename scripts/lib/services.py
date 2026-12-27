@@ -113,8 +113,10 @@ def install_macos(bin_dir: Path, listen: str, port: int):
     plist.parent.mkdir(parents=True, exist_ok=True)
     log_path.parent.mkdir(parents=True, exist_ok=True)
 
+    ram_cache_script = REPO_ROOT / "scripts/install/ram_cache.sh"
     launch_cmd = (
         f"set -a && . {shlex.quote(str(ENV_PATH))} && set +a && "
+        f"{shlex.quote(str(ram_cache_script))} --sync-only && "
         f"exec {shlex.quote(str(bin_dir / 'llama-swap'))} "
         f"-config {shlex.quote(str(CONFIG_PATH))} "
         f"-listen {shlex.quote(listen)}"
