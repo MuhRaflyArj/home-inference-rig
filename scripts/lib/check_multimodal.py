@@ -27,7 +27,7 @@ from check_common import (
     SkipCheck,
     base_arg_parser,
     check_chat,
-    check_coexistence,
+    check_coresidency,
     check_group_swap,
     check_models_list,
     enabled_default,
@@ -173,6 +173,36 @@ def check_image_gen(
     return f"{model} -> PNG {w}x{h} ({len(img_bytes)} bytes)"
 
 
+def check_embeddings(
+    base_url: str,
+    api_key: str,
+    timeout: float,
+    model: str | None,
+) -> str:
+    if not model:
+        raise SkipCheck("defaults.embedding_model is missing or disabled in settings.yaml")
+
+    status, body = http_request(
+        "POST",
+        f"{base_url}/v1/embeddings",
+        timeout=timeout,
+        api_key=api_key,
+        payload={
+            "model": model,
+            "input": "Hello, this is an embedding verification check.",
+        },
+    )
+    if status != 200:
+        raise RuntimeError(f"{model} returned HTTP {status}: {body[:160]}")
+
+    items = json.loads(body).get("data") or []
+    vector = items[0].get("embedding") if items else None
+    if not isinstance(vector, list) or not vector or not all(isinstance(v, (int, float)) for v in vector):
+        raise RuntimeError(f"{model} returned invalid embedding vector")
+
+    return f"{model} -> {len(vector)}-dim vector"
+
+
 def main() -> None:
     args = parse_args()
     cfg = load_config()
@@ -186,11 +216,14 @@ def main() -> None:
 
     tts_model = enabled_default(cfg, "tts_model")
     image_model = enabled_default(cfg, "image_model")
+    embedding_model = enabled_default(cfg, "embedding_model")
     light_model = enabled_default(cfg, "light_chat_model")
     chat_model = enabled_default(cfg, "chat_model")
 
-    if not any((tts_model, image_model)):
-        raise SystemExit("[check] ERROR: no enabled multimodal defaults (tts_model, image_model) in settings.yaml")
+    if not any((tts_model, image_model, embedding_model)):
+        raise SystemExit(
+            "[check] ERROR: no enabled multimodal/embedding defaults (tts_model, image_model, embedding_model) in settings.yaml"
+        )
 
     mode = "remote" if args.remote else "local"
     print(f"[check] Running multimodal verification ({mode}) against {base_url}")
@@ -203,27 +236,36 @@ def main() -> None:
     artifacts_dir = Path(tempfile.mkdtemp(prefix="multimodal-check-"))
     results: list[tuple[str, str, str]] = []
     try:
-        expected_models = [m for m in (tts_model, image_model, light_model, chat_model) if m]
+        expected_models = [m for m in (tts_model, image_model, embedding_model, light_model, chat_model) if m]
         run_check(results, "models-list", lambda: check_models_list(base_url, api_key, short_timeout, expected_models))
 
         tts_loaded = run_check(results, "tts", lambda: check_tts(base_url, api_key, timeout, tts_model, artifacts_dir))
         light_loaded = run_check(results, "light-chat", lambda: check_chat(base_url, api_key, timeout, light_model, max_tokens=256))
+        embedding_loaded = run_check(
+            results,
+            "embeddings",
+            lambda: check_embeddings(base_url, api_key, timeout, embedding_model),
+        )
+        loaded_light = [
+            m
+            for m, ok in ((tts_model, tts_loaded), (light_model, light_loaded), (embedding_model, embedding_loaded))
+            if m and ok
+        ]
         run_check(
             results,
             "light-coresidency",
-            lambda: check_coexistence(
+            lambda: check_coresidency(
                 base_url,
                 api_key,
                 short_timeout,
-                tts_model if tts_loaded else None,
-                light_model if light_loaded else None,
+                loaded_light,
                 models_cfg,
                 groups_cfg,
             ),
         )
 
         image_loaded = run_check(results, "image-gen", lambda: check_image_gen(base_url, api_key, timeout, image_model, artifacts_dir))
-        prior_light = [m for m, ok in ((tts_model, tts_loaded), (light_model, light_loaded)) if m and ok and m != image_model]
+        prior_light = [m for m in loaded_light if m != image_model]
         run_check(
             results,
             "swap-light-to-heavy",

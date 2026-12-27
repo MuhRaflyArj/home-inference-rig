@@ -205,6 +205,35 @@ def check_coexistence(
     return f"coexisting in /running: {sorted(running)}"
 
 
+def check_coresidency(
+    base_url: str,
+    api_key: str,
+    timeout: float,
+    models: list[str],
+    models_cfg: dict,
+    groups_cfg: dict,
+) -> str:
+    unique = list(dict.fromkeys(models))
+    if len(unique) < 2:
+        raise SkipCheck("requires at least two distinct enabled and loaded models")
+
+    for i, curr in enumerate(unique[1:], start=1):
+        curr_group = models_cfg[curr]["group"]
+        curr_cfg = groups_cfg.get(curr_group, {})
+        for prev in unique[:i]:
+            prev_group = models_cfg[prev]["group"]
+            if prev_group == curr_group and curr_cfg.get("swap", True):
+                raise SkipCheck(f"group '{curr_group}' has swap enabled")
+            if prev_group != curr_group and curr_cfg.get("exclusive", True):
+                raise SkipCheck(f"{curr} group '{curr_group}' is exclusive across groups")
+
+    running = fetch_running(base_url, api_key, timeout)
+    missing = [m for m in unique if m not in running]
+    if missing:
+        raise RuntimeError(f"expected {unique} in /running, missing {missing} (got {sorted(running)})")
+    return f"coexisting in /running: {sorted(running)}"
+
+
 def check_group_swap(
     base_url: str,
     api_key: str,
