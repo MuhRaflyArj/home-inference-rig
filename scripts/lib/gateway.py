@@ -23,6 +23,16 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 OUTPUT_PATH = REPO_ROOT / "configs" / "llama-swap" / "config.generated.yaml"
 ENV_PATH = REPO_ROOT / ".env"
 
+SD_WEIGHT_FLAGS = (
+    ("model", "--model"),
+    ("diffusion_model", "--diffusion-model"),
+    ("llm", "--llm"),
+    ("t5xxl", "--t5xxl"),
+    ("clip_l", "--clip_l"),
+    ("clip_g", "--clip_g"),
+    ("vae", "--vae"),
+)
+
 def load_config() -> dict:
     settings = REPO_ROOT / "settings.yaml"
     if not settings.is_file():
@@ -52,13 +62,7 @@ def runtime_path(p: str) -> str:
     p = p.rstrip("/")
     return "${env.HOME}" + p[1:] if p.startswith("~") else p
 
-def build_cmd(cfg: dict, model: dict) -> str:
-    use_ram = model.get("cache_mode", "disk") == "ram"
-
-    base_dir = runtime_path(
-        cfg["server"]["ram_cache_dir"] if use_ram and platform.system() != "Darwin" else cfg["server"]["models_dir"]
-    )
-
+def build_llama_cmd(cfg: dict, model: dict, use_ram: bool, base_dir: str) -> str:
     model_dir = f"{base_dir}/{model['source']['subdir'].strip('/')}"
     p = model.get("params", {})
 
@@ -93,7 +97,51 @@ def build_cmd(cfg: dict, model: dict) -> str:
     if p.get("reasoning_format"):
         cmd.append(f"--reasoning-format {p['reasoning_format']}")
 
+    if p.get("default_lang"):
+        cmd.append(f"--tts-lang {p['default_lang']}")
+
+    if p.get("default_voice"):
+        cmd.append(f"--tts-voice {p['default_voice']}")
+
     return " ".join(cmd)
+
+def build_sd_cmd(cfg: dict, model: dict, use_ram: bool, base_dir: str) -> str:
+    p = model.get("params", {})
+
+    cmd = [
+        f"{runtime_path(cfg['server']['bin_dir'])}/sd-server",
+        "--listen-ip 127.0.0.1",
+        "--listen-port ${PORT}",
+    ]
+
+    for key, flag in SD_WEIGHT_FLAGS:
+        if p.get(key):
+            cmd.append(f"{flag} {base_dir}/{p[key].lstrip('/')}")
+
+    if use_ram:
+        cmd.append("--mmap")
+
+    if p.get("diffusion_fa"):
+        cmd.append("--flash-attn off,diffusion=on")
+
+    return " ".join(cmd)
+
+def build_model_entry(cfg: dict, name: str, model: dict, ttl: int) -> dict:
+    use_ram = model.get("cache_mode", "disk") == "ram" and platform.system() != "Darwin"
+    base_dir = runtime_path(cfg["server"]["ram_cache_dir"] if use_ram else cfg["server"]["models_dir"])
+    engine = model.get("engine")
+
+    if engine == "llama-server":
+        return {"cmd": build_llama_cmd(cfg, model, use_ram, base_dir), "ttl": ttl}
+
+    if engine == "sd-server":
+        return {
+            "cmd": build_sd_cmd(cfg, model, use_ram, base_dir),
+            "ttl": ttl,
+            "checkEndpoint": "/v1/models",
+        }
+
+    raise SystemExit(f"[gateway] ERROR: unsupported engine '{engine}' for {name}")
 
 def main():
     cfg = load_config()
@@ -113,13 +161,11 @@ def main():
     for name, model in cfg.get("models", {}).items():
         if not model.get("enabled"):
             continue
-        if model.get("engine") != "llama-server":
-            raise SystemExit(
-                f"[gateway] ERROR: unsupported engine '{model.get('engine')}' for {name}"
-            )
 
-        models[name] = {"cmd": build_cmd(cfg, model), "ttl": ttl}
+        models[name] = build_model_entry(cfg, name, model, ttl)
         groups[model["group"]]["members"].append(name)
+
+    groups = {name: g for name, g in groups.items() if g["members"]}
 
     rendered = {
         "healthCheckTimeout": cfg.get("gateway", {}).get("health_check_timeout", 600),

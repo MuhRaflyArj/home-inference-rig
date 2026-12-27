@@ -1,0 +1,11 @@
+[Unit]
+Description=Home Inference Rig - RAM Cache tmpfs
+
+[Mount]
+What=tmpfs
+Where=__RAM_CACHE_DIR__
+Type=tmpfs
+Options=uid=__UID__,gid=__GID__,mode=0755,size=__TMPFS_SIZE__
+
+[Install]
+WantedBy=local-fs.target
