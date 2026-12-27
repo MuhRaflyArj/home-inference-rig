@@ -77,6 +77,29 @@ models:
       kv_cache_type: "q8_0"
       jinja: true
 
+  qwen3-vl-embedding-2b:
+    enabled: true
+    profile: "embeddings"
+    engine: "llama-server"
+    group: "light"
+    cache_mode: "disk"
+    source:
+      repo: "mradermacher/Qwen3-VL-Embedding-2B-GGUF"
+      files:
+        - "Qwen3-VL-Embedding-2B.Q8_0.gguf"
+        - "Qwen3-VL-Embedding-2B.mmproj-Q8_0.gguf"
+      subdir: "embeddings/Qwen3-VL-Embedding-2B-GGUF"
+    params:
+      model_file: "Qwen3-VL-Embedding-2B.Q8_0.gguf"
+      mmproj_file: "Qwen3-VL-Embedding-2B.mmproj-Q8_0.gguf"
+      context_window: 8192
+      batch_size: 8192
+      ubatch_size: 8192
+      gpu_layers: 99
+      flash_attention: true
+      embeddings: true
+      pooling: "last"
+
   qwen3-tts:
     enabled: true
     profile: "tts"

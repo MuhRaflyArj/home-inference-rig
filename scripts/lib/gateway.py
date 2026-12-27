@@ -82,6 +82,12 @@ def build_llama_cmd(cfg: dict, model: dict, use_ram: bool, base_dir: str) -> str
     if "context_window" in p:
         cmd.append(f"--ctx-size {p['context_window']}")
 
+    if "batch_size" in p:
+        cmd.append(f"--batch-size {p['batch_size']}")
+
+    if "ubatch_size" in p:
+        cmd.append(f"--ubatch-size {p['ubatch_size']}")
+
     if "gpu_layers" in p:
         cmd.append(f"--n-gpu-layers {p['gpu_layers']}")
 
@@ -102,6 +108,12 @@ def build_llama_cmd(cfg: dict, model: dict, use_ram: bool, base_dir: str) -> str
 
     if p.get("default_voice"):
         cmd.append(f"--tts-voice {p['default_voice']}")
+
+    if p.get("embeddings"):
+        cmd.append("--embeddings")
+
+    if p.get("pooling"):
+        cmd.append(f"--pooling {p['pooling']}")
 
     return " ".join(cmd)
 
