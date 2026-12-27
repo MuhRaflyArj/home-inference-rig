@@ -25,7 +25,7 @@ models:
     profile: "llm"
     engine: "llama-server"
     group: "heavy"
-    cache_mode: "ram"
+    cache_mode: "disk"
     source:
       repo: "unsloth/Qwen3.8-27B-GGUF"
       files: ["Qwen3.8-27B-UD-Q3_K_XL.gguf"]
@@ -44,7 +44,7 @@ models:
     profile: "llm"
     engine: "llama-server"
     group: "heavy"
-    cache_mode: "ram"
+    cache_mode: "disk"
     source:
       repo: "unsloth/Qwen3.8-27B-GGUF"
       files: ["Qwen3.8-27B-UD-Q3_K_XL.gguf", "mmproj-F16.gguf"]
@@ -64,7 +64,7 @@ models:
     profile: "llm"
     engine: "llama-server"
     group: "light"
-    cache_mode: "ram"
+    cache_mode: "disk"
     source:
       repo: "mradermacher/kev-9b-merged-GGUF"
       files: ["kev-9b-merged.Q4_K_M.gguf"]
@@ -82,7 +82,7 @@ models:
     profile: "tts"
     engine: "llama-server"
     group: "light"
-    cache_mode: "ram"
+    cache_mode: "disk"
     source:
       repo: "ggml-org/Qwen3-TTS-12Hz-1.7B-Base-GGUF"
       files:
@@ -101,7 +101,7 @@ models:
     profile: "image"
     engine: "sd-server"
     group: "heavy"
-    cache_mode: "ram"
+    cache_mode: "disk"
     sources:
       - repo: "leejet/flux-3-image-klein-GGUF"
         files: ["flux3-image-klein-Q8_0.gguf"]

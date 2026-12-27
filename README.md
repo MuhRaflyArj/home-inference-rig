@@ -42,8 +42,7 @@ It combines local LLM, vision, image generation, text-to-speech, and programmati
 Each model in `settings.yaml` configures its own `cache_mode`:
 
 - **`disk`**: Loads weights directly from `server.models_dir` with mmap disabled (`--load-mode none`). Recommended for HDDs, low-RAM hosts, or macOS.
-- **`ram` (Linux opt-in)**: Loads weights from `server.ram_cache_dir` (e.g. a Linux `tmpfs` mount) with mmap enabled for faster swaps. On macOS, `ram` is a no-op and models always load from `server.models_dir`.
-  > **Note:** Automated `tmpfs` setup and syncing (`scripts/install/ramcache.sh`) is scheduled for Milestone 3. Until then, set `cache_mode: "disk"` on Linux unless you have already mounted and synced `server.ram_cache_dir`.
+- **`ram` (Linux opt-in)**: Loads weights from `server.ram_cache_dir` (a Linux `tmpfs` mount) with mmap enabled for faster swaps. Run `./scripts/install/ram_cache.sh` to mount `tmpfs` and sync enabled `cache_mode: ram` models (supports `--mount-only`, `--sync-only`, and `--dry-run`). On macOS or when no models use `ram`, it exits `0` as a fast no-op.
 
 ## Remote Access Options
 
