@@ -4,11 +4,18 @@ Configure Hermes Agent to use your `home-inference-rig` gateway over any transpo
 
 ## 1. Set Environment Variables
 
-Export the gateway URL and API key in your shell or add them to `~/.hermes/.env` (`chmod 600`):
+Export the gateway URL and API key in your shell:
 
 ```bash
-GATEWAY_URL="http://127.0.0.1:8080"
-OPENAI_API_KEY="<your-SERVER_API_KEY>"
+export GATEWAY_URL="http://127.0.0.1:8080"
+export OPENAI_API_KEY="<your-SERVER_API_KEY>"
+```
+
+Or add them without `export` to `~/.hermes/.env` (`chmod 600`):
+
+```env
+GATEWAY_URL=http://127.0.0.1:8080
+OPENAI_API_KEY=<your-SERVER_API_KEY>
 ```
 
 Replace `GATEWAY_URL` with your remote gateway origin (no trailing `/v1`) when connecting through a reverse proxy or Tailscale Serve.
