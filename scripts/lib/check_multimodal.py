@@ -163,6 +163,7 @@ def check_image_gen(
     with Image.open(io.BytesIO(img_bytes)) as img:
         img_format = img.format
         img_size = img.size
+        img.load()
 
     if img_format != "PNG":
         raise RuntimeError(f"expected PNG image, got {img_format!r}")
