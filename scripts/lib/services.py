@@ -26,6 +26,7 @@ from dotenv import dotenv_values
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CONFIG_PATH = REPO_ROOT / "configs" / "llama-swap" / "config.generated.yaml"
 ENV_PATH = REPO_ROOT / ".env"
+TMPFS_SIZE_OPT = "90%"
 
 def load_config() -> dict:
     settings = REPO_ROOT / "settings.yaml"
@@ -62,10 +63,46 @@ def wait_for_port(host: str, port: int, timeout: float = 10.0) -> None:
     raise SystemExit(f"[services] ERROR: gateway not listening on {host}:{port} after {timeout:.0f}s")
 
 
+def run_privileged(cmd: list[str], *, input_text: str | None = None) -> None:
+    full_cmd = cmd if os.geteuid() == 0 else ["sudo", *cmd]
+    subprocess.run(
+        full_cmd,
+        input=input_text,
+        text=input_text is not None,
+        stdout=subprocess.DEVNULL if input_text is not None else None,
+        check=True,
+    )
+
+
+def ensure_ram_mount_unit(ram_cache_dir: Path) -> None:
+    unit_name = subprocess.run(
+        ["systemd-escape", "--path", "--suffix=mount", str(ram_cache_dir)],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+
+    content = render(
+        REPO_ROOT / "configs/systemd/ram-cache.mount.template",
+        {
+            "RAM_CACHE_DIR": str(ram_cache_dir),
+            "UID": str(os.getuid()),
+            "GID": str(os.getgid()),
+            "TMPFS_SIZE": TMPFS_SIZE_OPT,
+        },
+    )
+
+    mount_unit = Path("/etc/systemd/system") / unit_name
+    run_privileged(["tee", str(mount_unit)], input_text=content)
+    run_privileged(["systemctl", "daemon-reload"])
+    run_privileged(["systemctl", "enable", "--now", unit_name])
+    print(f"[services] Enabled persistent tmpfs mount {unit_name} at {ram_cache_dir}")
+
+
 def install_linux(cfg: dict, bin_dir: Path, ram_cache_dir: Path, listen: str, port: int):
     uses_ram = any(m.get("enabled") and m.get("cache_mode") == "ram" for m in cfg.get("models", {}).values())
-    if uses_ram and not ram_cache_dir.is_dir():
-        print(f"[services] WARN: cache_mode: ram enabled, but {ram_cache_dir} does not exist yet")
+    if uses_ram:
+        ensure_ram_mount_unit(ram_cache_dir)
 
     unit = Path.home() / ".config/systemd/user/llama-swap.service"
     unit.parent.mkdir(parents=True, exist_ok=True)
