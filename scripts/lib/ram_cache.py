@@ -127,12 +127,14 @@ def sync_file(src: Path, dst: Path, ram_cache_dir: Path, dry_run: bool, mounted:
         return
 
     print(f"[ram-cache] copying: {dst.relative_to(ram_cache_dir)}")
-    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name(f".{dst.name}.tmp")
 
     try:
-        shutil.copy2(src, dst)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, tmp)
+        os.replace(tmp, dst)
     except OSError as exc:
-        dst.unlink(missing_ok=True)
+        tmp.unlink(missing_ok=True)
         if exc.errno == errno.ENOSPC:
             raise SystemExit(
                 f"[ram-cache] ERROR: out of RAM (ENOSPC) while syncing {dst.relative_to(ram_cache_dir)} "
