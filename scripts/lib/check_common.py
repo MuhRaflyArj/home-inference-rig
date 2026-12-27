@@ -1,0 +1,305 @@
+from __future__ import annotations
+
+import argparse
+import ipaddress
+import json
+import platform
+import shutil
+import subprocess
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections.abc import Callable
+from pathlib import Path
+
+import yaml
+from dotenv import dotenv_values
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SETTINGS_PATH = REPO_ROOT / "settings.yaml"
+ENV_PATH = REPO_ROOT / ".env"
+
+
+class SkipCheck(Exception):
+    pass
+
+
+def base_arg_parser(prog: str) -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog=prog)
+    parser.add_argument(
+        "--remote",
+        action="store_true",
+        help="Verify remote ingress using server.base_url from settings.yaml",
+    )
+    return parser
+
+
+def load_config() -> dict:
+    if not SETTINGS_PATH.is_file():
+        raise SystemExit("[check] ERROR: settings.yaml not found.")
+    return yaml.safe_load(stream=SETTINGS_PATH.read_text(encoding="utf-8"))
+
+
+def load_api_key() -> str:
+    if not ENV_PATH.is_file():
+        raise SystemExit("[check] ERROR: .env not found.")
+    api_key = (dotenv_values(ENV_PATH).get("SERVER_API_KEY") or "").strip()
+    if not api_key or api_key == "<token_here>":
+        raise SystemExit("[check] ERROR: SERVER_API_KEY is missing, empty, or placeholder.")
+    return api_key
+
+
+def enabled_default(cfg: dict, key: str) -> str | None:
+    model_id = cfg.get("defaults", {}).get(key)
+    return model_id if model_id and cfg.get("models", {}).get(model_id, {}).get("enabled") else None
+
+
+def parse_listen(address: str) -> tuple[str, int]:
+    ip, sep, port = address.strip().rpartition(":")
+    if not sep or ip != "127.0.0.1" or not port.isdigit() or not 1 <= int(port) <= 65535:
+        raise SystemExit(f"[check] ERROR: server.gateway_listen must be 127.0.0.1:<port>, got {address}")
+    return ip, int(port)
+
+
+def is_loopback_host(host: str) -> bool:
+    if host.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def resolve_target(cfg: dict, remote: bool) -> tuple[str, int | None]:
+    server = cfg["server"]
+    if not remote:
+        host, port = parse_listen(str(server.get("gateway_listen", "127.0.0.1:8080")))
+        return f"http://{host}:{port}", port
+
+    base_url = str(server.get("base_url", "")).strip().rstrip("/")
+    parsed = urllib.parse.urlparse(base_url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise SystemExit(f"[check] ERROR: server.base_url must be a valid http url, got {base_url}")
+    if is_loopback_host(parsed.hostname):
+        raise SystemExit(
+            f"[check] ERROR: --remote cannot target loopback URL {base_url}. Set server.base_url in settings.yaml"
+        )
+    return base_url, None
+
+
+def http_request(
+    method: str,
+    url: str,
+    *,
+    timeout: float,
+    api_key: str | None = None,
+    payload: dict | None = None,
+    accept: str = "application/json",
+    raw: bool = False,
+) -> tuple[int, bytes | str]:
+    headers = {"Accept": accept}
+    data = None
+    if api_key is not None:
+        headers["Authorization"] = f"Bearer {api_key}"
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+        data = json.dumps(payload).encode("utf-8")
+
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            status, body = resp.status, resp.read()
+    except urllib.error.HTTPError as err:
+        status, body = err.code, err.read()
+
+    return status, body if raw else body.decode("utf-8", errors="replace")
+
+
+def chat_completion(base_url: str, api_key: str, timeout: float, payload: dict) -> dict:
+    status, body = http_request("POST", f"{base_url}/v1/chat/completions", timeout=timeout, api_key=api_key, payload=payload)
+    if status != 200:
+        raise RuntimeError(f"{payload['model']} returned HTTP {status}: {body[:160]}")
+    return json.loads(body)["choices"][0]["message"]
+
+
+def fetch_running(base_url: str, api_key: str, timeout: float) -> set[str]:
+    status, body = http_request("GET", f"{base_url}/running", timeout=timeout, api_key=api_key)
+    if status != 200:
+        raise RuntimeError(f"GET /running returned HTTP {status}: {body[:160]}")
+
+    data = json.loads(body)
+    if isinstance(data, dict) and "running" in data:
+        items = data["running"]
+    elif isinstance(data, dict):
+        items = [data]
+    else:
+        items = data
+
+    running = set()
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        model_id = item.get("model") or item.get("id")
+        if model_id and item.get("state") == "ready":
+            running.add(str(model_id))
+    return running
+
+
+def check_models_list(base_url: str, api_key: str, timeout: float, expected: list[str]) -> str:
+    status, body = http_request("GET", f"{base_url}/v1/models", timeout=timeout, api_key=api_key)
+    if status != 200:
+        raise RuntimeError(f"HTTP {status}: {body[:160]}")
+
+    listed = {m["id"] for m in json.loads(body).get("data", []) if "id" in m}
+    missing = [m for m in expected if m not in listed]
+    if missing:
+        raise RuntimeError(f"enabled defaults missing from /v1/models: {', '.join(missing)}")
+    return f"{len(listed)} models listed"
+
+
+def check_chat(base_url: str, api_key: str, timeout: float, model: str | None, max_tokens: int = 512) -> str:
+    if not model:
+        raise SkipCheck("model is missing or disabled in settings.yaml")
+
+    msg = chat_completion(
+        base_url,
+        api_key,
+        timeout,
+        {
+            "model": model,
+            "messages": [{"role": "user", "content": "Reply with the single word OK"}],
+            "temperature": 0,
+            "max_tokens": max_tokens,
+        },
+    )
+    content = (msg.get("content") or "").strip()
+    if not content:
+        raise RuntimeError(f"{model} returned empty content")
+    return f"{model} -> {content[:60]!r}"
+
+
+def check_coexistence(
+    base_url: str,
+    api_key: str,
+    timeout: float,
+    first_model: str | None,
+    second_model: str | None,
+    models_cfg: dict,
+    groups_cfg: dict,
+) -> str:
+    if not (first_model and second_model and first_model != second_model):
+        raise SkipCheck("requires two distinct enabled and loaded models")
+
+    first_group = models_cfg[first_model]["group"]
+    second_group = models_cfg[second_model]["group"]
+    group_cfg = groups_cfg.get(second_group, {})
+
+    if first_group == second_group and group_cfg.get("swap", True):
+        raise SkipCheck(f"group '{second_group}' has swap enabled")
+    if first_group != second_group and group_cfg.get("exclusive", True):
+        raise SkipCheck(f"{second_model} group '{second_group}' is exclusive across groups")
+
+    running = fetch_running(base_url, api_key, timeout)
+    if not {first_model, second_model}.issubset(running):
+        raise RuntimeError(f"expected {first_model} and {second_model} in /running, got {sorted(running)}")
+    return f"coexisting in /running: {sorted(running)}"
+
+
+def check_group_swap(
+    base_url: str,
+    api_key: str,
+    timeout: float,
+    active_model: str | None,
+    prior_loaded: list[str],
+    models_cfg: dict,
+    groups_cfg: dict,
+) -> str:
+    if not (active_model and prior_loaded):
+        raise SkipCheck("requires active model and at least one prior loaded model")
+
+    group_name = models_cfg[active_model]["group"]
+    group = groups_cfg.get(group_name, {})
+    swaps = group.get("swap", True)
+    exclusive = group.get("exclusive", True)
+
+    expected_evicted = []
+    for model in prior_loaded:
+        same_group = models_cfg[model]["group"] == group_name
+        if (same_group and swaps) or (not same_group and exclusive):
+            expected_evicted.append(model)
+
+    if not expected_evicted:
+        raise SkipCheck(f"group '{group_name}' does not swap/evict prior models")
+
+    running = fetch_running(base_url, api_key, timeout)
+    still_present = [m for m in expected_evicted if m in running]
+    if active_model not in running or still_present:
+        raise RuntimeError(f"expected {active_model} (evicting {expected_evicted}), got /running={sorted(running)}")
+    return f"{active_model} active; evicted {', '.join(expected_evicted)} (/running={sorted(running)})"
+
+
+def log_resources(cfg: dict) -> None:
+    print("\n=== Server GPU / RAM Usage ===")
+    system = platform.system()
+    if system == "Linux":
+        if shutil.which("nvidia-smi"):
+            res = subprocess.run(
+                ["nvidia-smi", "--query-gpu=name,memory.used,memory.total,utilization.gpu", "--format=csv,noheader"],
+                capture_output=True,
+                text=True,
+            )
+            if res.returncode == 0 and res.stdout.strip():
+                for line in res.stdout.strip().splitlines():
+                    print(f"GPU: {line}")
+
+        if shutil.which("free"):
+            res = subprocess.run(["free", "-h"], capture_output=True, text=True)
+            if res.returncode == 0:
+                print(res.stdout.strip())
+
+        ram_dir = Path(cfg["server"].get("ram_cache_dir", "/mnt/ramcache")).expanduser()
+        if ram_dir.is_dir() and shutil.which("df"):
+            res = subprocess.run(["df", "-h", str(ram_dir)], capture_output=True, text=True)
+            if res.returncode == 0:
+                print(res.stdout.strip())
+
+    elif system == "Darwin":
+        res = subprocess.run(["sysctl", "-n", "hw.memsize"], capture_output=True, text=True)
+        if res.returncode == 0 and res.stdout.strip().isdigit():
+            print(f"Unified Memory Total: {int(res.stdout.strip()) / (1024**3):.1f} GiB")
+
+        if shutil.which("memory_pressure"):
+            res = subprocess.run(["memory_pressure", "-Q"], capture_output=True, text=True)
+            if res.returncode == 0 and res.stdout.strip():
+                print(res.stdout.strip())
+        elif shutil.which("vm_stat"):
+            res = subprocess.run(["vm_stat"], capture_output=True, text=True)
+            if res.returncode == 0:
+                print("\n".join(res.stdout.strip().splitlines()[:6]))
+
+
+def run_check(results: list[tuple[str, str, str]], name: str, fn: Callable[[], str]) -> bool:
+    try:
+        detail = fn()
+        results.append(("PASS", name, detail))
+        print(f"[PASS] {name}: {detail}")
+        return True
+    except SkipCheck as err:
+        results.append(("SKIP", name, str(err)))
+        print(f"[WARN] {name}: {err}")
+        return False
+    except Exception as err:
+        results.append(("FAIL", name, str(err)))
+        print(f"[FAIL] {name}: {err}")
+        return False
+
+
+def print_summary(results: list[tuple[str, str, str]], mode: str) -> int:
+    passed = sum(1 for s, _, _ in results if s == "PASS")
+    failed = sum(1 for s, _, _ in results if s == "FAIL")
+    skipped = sum(1 for s, _, _ in results if s == "SKIP")
+    print(f"\n=== Summary ({mode}) ===")
+    for status, name, detail in results:
+        print(f"  {status:<4}  {name:<20} {detail}")
+    print(f"\nTotal: {passed} passed, {failed} failed, {skipped} skipped")
+    return failed
