@@ -58,4 +58,4 @@ Obsidian runs inside Electron, which enforces browser CORS checks on standard `f
 - **Streaming `fetch()` errors:** Many plugins fall back to browser `fetch()` for SSE chat streaming, which fails if the gateway or reverse proxy does not return `Access-Control-Allow-Origin` headers for `app://obsidian.md` (or `capacitor://localhost` on mobile).
 - **Workarounds:**
   1. Enable the plugin's built-in CORS / `requestUrl` compatibility toggle (e.g. **Enable CORS** in Copilot's custom model settings), or
-  2. If connecting via a reverse proxy (Caddy/Nginx), allow `OPTIONS` preflight requests and return `Access-Control-Allow-Origin: app://obsidian.md` along with `Access-Control-Allow-Headers: Authorization, Content-Type`.
+  2. If connecting via a reverse proxy (Caddy/Nginx), allow `OPTIONS` preflight requests, match the request `Origin` against an explicit allowlist (`app://obsidian.md`, `capacitor://localhost`), and return the matched `Access-Control-Allow-Origin` (with `Vary: Origin`) and `Access-Control-Allow-Headers: Authorization, Content-Type` on both preflight and actual responses.
