@@ -1,0 +1,5 @@
+model:
+  default: "qwen3.8-27b"
+  provider: "custom"
+  base_url: "${GATEWAY_URL}/v1"
+  key_env: "OPENAI_API_KEY"
