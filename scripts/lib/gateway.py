@@ -70,18 +70,20 @@ def build_llama_cmd(cfg: dict, model: dict, use_ram: bool, base_dir: str) -> str
     model_dir = f"{base_dir}/{model['source']['subdir'].strip('/')}"
     p = model.get("params", {})
 
+    model_path = f"{model_dir}/{p['model_file']}"
     cmd = [
         quote_path(f"{runtime_path(cfg['server']['bin_dir'])}/llama-server"),
         "--host 127.0.0.1",
         "--port ${PORT}",
-        f"--model {quote_path(f'{model_dir}/{p['model_file']}')}",
+        f"--model {quote_path(model_path)}",
     ]
 
     if not use_ram:
         cmd.append("--load-mode none")
 
     if p.get("mmproj_file"):
-        cmd.append(f"--mmproj {quote_path(f'{model_dir}/{p['mmproj_file']}')}")
+        mmproj_path = f"{model_dir}/{p['mmproj_file']}"
+        cmd.append(f"--mmproj {quote_path(mmproj_path)}")
 
     if "context_window" in p:
         cmd.append(f"--ctx-size {p['context_window']}")
