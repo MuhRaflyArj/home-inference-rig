@@ -38,7 +38,7 @@ def load_config() -> dict:
 
 def parse_listen(address: str) -> tuple[str, int]:
     ip, sep, port_str = address.strip().rpartition(":")
-    if not sep or ip != "127.0.0.1" or not port_str.isdigit() or not 1 <= int(port_str) <= 65535:
+    if not sep or ip != "127.0.0.1" or not port_str.isascii() or not port_str.isdigit() or not 1 <= int(port_str) <= 65535:
         raise SystemExit(f"[services] ERROR: server.gateway_listen must be 127.0.0.1:<port>, got '{address}'")
 
     return ip, int(port_str)
