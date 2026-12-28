@@ -12,12 +12,13 @@ from __future__ import annotations
 import os
 import platform
 import secrets
+import shlex
 import shutil
 import subprocess
 from pathlib import Path
 
 import yaml
-from dotenv import load_dotenv
+from dotenv import dotenv_values
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 OUTPUT_PATH = REPO_ROOT / "configs" / "llama-swap" / "config.generated.yaml"
@@ -50,11 +51,9 @@ def ensure_env() -> str:
         return api_key
 
     os.chmod(ENV_PATH, 0o600)
-    load_dotenv(ENV_PATH)
-
-    api_key = os.environ.get("SERVER_API_KEY", "").strip()
-    if not api_key:
-        raise SystemExit("[gateway] ERROR: SERVER_API_KEY is missing or empty in .env")
+    api_key = (dotenv_values(ENV_PATH).get("SERVER_API_KEY") or "").strip()
+    if not api_key or api_key == "<token_here>":
+        raise SystemExit("[gateway] ERROR: SERVER_API_KEY is missing, empty, or placeholder in .env")
 
     return api_key
 
@@ -62,22 +61,29 @@ def runtime_path(p: str) -> str:
     p = p.rstrip("/")
     return "${env.HOME}" + p[1:] if p.startswith("~") else p
 
+def quote_path(p: str) -> str:
+    # Quote the whole string: llama-swap expands ${env.HOME} before shlex-splitting,
+    # so only whole-string quotes protect spaces in $HOME as well as in the suffix.
+    return shlex.quote(p)
+
 def build_llama_cmd(cfg: dict, model: dict, use_ram: bool, base_dir: str) -> str:
     model_dir = f"{base_dir}/{model['source']['subdir'].strip('/')}"
     p = model.get("params", {})
 
+    model_path = f"{model_dir}/{p['model_file']}"
     cmd = [
-        f"{runtime_path(cfg['server']['bin_dir'])}/llama-server",
+        quote_path(f"{runtime_path(cfg['server']['bin_dir'])}/llama-server"),
         "--host 127.0.0.1",
         "--port ${PORT}",
-        f"--model {model_dir}/{p['model_file']}",
+        f"--model {quote_path(model_path)}",
     ]
 
     if not use_ram:
         cmd.append("--load-mode none")
 
     if p.get("mmproj_file"):
-        cmd.append(f"--mmproj {model_dir}/{p['mmproj_file']}")
+        mmproj_path = f"{model_dir}/{p['mmproj_file']}"
+        cmd.append(f"--mmproj {quote_path(mmproj_path)}")
 
     if "context_window" in p:
         cmd.append(f"--ctx-size {p['context_window']}")
@@ -95,25 +101,26 @@ def build_llama_cmd(cfg: dict, model: dict, use_ram: bool, base_dir: str) -> str
         cmd.append(f"--flash-attn {'on' if p['flash_attention'] else 'off'}")
 
     if p.get("kv_cache_type"):
-        cmd.append(f"--cache-type-k {p['kv_cache_type']} --cache-type-v {p['kv_cache_type']}")
+        cache_type = shlex.quote(str(p['kv_cache_type']))
+        cmd.append(f"--cache-type-k {cache_type} --cache-type-v {cache_type}")
 
     if p.get("jinja"):
         cmd.append("--jinja")
 
     if p.get("reasoning_format"):
-        cmd.append(f"--reasoning-format {p['reasoning_format']}")
+        cmd.append(f"--reasoning-format {shlex.quote(str(p['reasoning_format']))}")
 
     if p.get("default_lang"):
-        cmd.append(f"--tts-lang {p['default_lang']}")
+        cmd.append(f"--tts-lang {shlex.quote(str(p['default_lang']))}")
 
     if p.get("default_voice"):
-        cmd.append(f"--tts-voice {p['default_voice']}")
+        cmd.append(f"--tts-voice {shlex.quote(str(p['default_voice']))}")
 
     if p.get("embeddings"):
         cmd.append("--embeddings")
 
     if p.get("pooling"):
-        cmd.append(f"--pooling {p['pooling']}")
+        cmd.append(f"--pooling {shlex.quote(str(p['pooling']))}")
 
     return " ".join(cmd)
 
@@ -121,14 +128,15 @@ def build_sd_cmd(cfg: dict, model: dict, use_ram: bool, base_dir: str) -> str:
     p = model.get("params", {})
 
     cmd = [
-        f"{runtime_path(cfg['server']['bin_dir'])}/sd-server",
+        quote_path(f"{runtime_path(cfg['server']['bin_dir'])}/sd-server"),
         "--listen-ip 127.0.0.1",
         "--listen-port ${PORT}",
     ]
 
     for key, flag in SD_WEIGHT_FLAGS:
         if p.get(key):
-            cmd.append(f"{flag} {base_dir}/{p[key].lstrip('/')}")
+            weight_path = f"{base_dir}/{str(p[key]).lstrip('/')}"
+            cmd.append(f"{flag} {quote_path(weight_path)}")
 
     if use_ram:
         cmd.append("--mmap")
@@ -162,8 +170,8 @@ def main():
 
     groups = {
         name: {
-            "swap": bool(g.get("swap", True)),
-            "exclusive": bool(g.get("exclusive", True)),
+            "swap": bool((g or {}).get("swap", True)),
+            "exclusive": bool((g or {}).get("exclusive", True)),
             "members": [],
         }
         for name, g in cfg.get("groups", {}).items()
@@ -174,8 +182,11 @@ def main():
         if not model.get("enabled"):
             continue
 
+        group = model.get("group")
+        if group not in groups:
+            raise SystemExit(f"[gateway] ERROR: model '{name}' references undefined group '{group}'")
         models[name] = build_model_entry(cfg, name, model, ttl)
-        groups[model["group"]]["members"].append(name)
+        groups[group]["members"].append(name)
 
     groups = {name: g for name, g in groups.items() if g["members"]}
 
