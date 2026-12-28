@@ -53,21 +53,24 @@ cmake_build_and_link() {
   shift 2
   local cmake_flags=("$@")
 
-  cd "$src_dir"
-  cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "${cmake_flags[@]}"
+  (
+    cd "$src_dir"
+    cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "${cmake_flags[@]}"
 
-  if [[ -n "$targets" ]]; then
-    # shellcheck disable=SC2086
-    cmake --build build --config Release -j"$(nproc 2>/dev/null || sysctl -n hw.ncpu)" --target $targets
-    for t in $targets; do
-      ln -sf "$src_dir/build/bin/$t" "$HOME/.local/bin/$t"
-    done
-  else
-    cmake --build build --config Release -j"$(nproc 2>/dev/null || sysctl -n hw.ncpu)"
-    for bin in sd-server sd-cli; do
-      [[ -x "$src_dir/build/bin/$bin" ]] && ln -sf "$src_dir/build/bin/$bin" "$HOME/.local/bin/$bin"
-    done
-  fi
+    if [[ -n "$targets" ]]; then
+      # shellcheck disable=SC2086
+      cmake --build build --config Release -j"$(nproc 2>/dev/null || sysctl -n hw.ncpu)" --target $targets
+      for t in $targets; do
+        ln -sf "$src_dir/build/bin/$t" "$HOME/.local/bin/$t"
+      done
+    else
+      cmake --build build --config Release -j"$(nproc 2>/dev/null || sysctl -n hw.ncpu)"
+      for bin in sd-server sd-cli; do
+        [[ -x "$src_dir/build/bin/$bin" ]] && ln -sf "$src_dir/build/bin/$bin" "$HOME/.local/bin/$bin"
+      done
+    fi
+    return 0
+  )
 }
 
 install_llama_swap() {
@@ -80,6 +83,7 @@ install_llama_swap() {
   [[ -n "$version" ]] || die "Failed to resolve latest llama-swap version"
 
   tmp_dir="$(mktemp -d)"
+  trap 'rm -rf "$tmp_dir"' RETURN
   url="https://github.com/mostlygeek/llama-swap/releases/download/${version}/llama-swap_${version#v}_${os}_${arch}.tar.gz"
 
   log "Installing llama-swap $version (${os}_${arch})"
