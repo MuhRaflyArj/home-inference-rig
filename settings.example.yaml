@@ -1,8 +1,6 @@
 server:
   gateway_listen: "127.0.0.1:8080"
-  worker_listen: "127.0.0.1:3001"
   base_url: "http://127.0.0.1:8080"
-  render_base_url: "http://127.0.0.1:3001"
   bin_dir: "~/.local/bin"
   models_dir: "~/models"
   ram_cache_dir: "/mnt/ramcache"
@@ -148,11 +146,3 @@ defaults:
   embedding_model: "qwen3-vl-embedding-2b"
   tts_model: "qwen3-tts"
   image_model: "flux"
-
-modules:
-  remotion:
-    enabled: false
-    hw_accel: true
-    video_bitrate: "5M"
-    job_retention_days: 30
-    output_dir: "remotion/out"

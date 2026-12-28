@@ -23,7 +23,7 @@ preflight_macos() {
 }
 
 install_brew_deps() {
-  local pkgs=(cmake ninja ffmpeg fnm)
+  local pkgs=(cmake ninja ffmpeg)
   local missing=()
   for p in "${pkgs[@]}"; do
     brew list "$p" >/dev/null 2>&1 || missing+=("$p")
@@ -53,7 +53,6 @@ main() {
   fi
 
   install_llama_swap
-  install_fnm_node22
   install_uv
 
   log "macOS setup complete. Run $SCRIPTS_DIR/checks/host.sh to verify."

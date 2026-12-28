@@ -202,7 +202,9 @@ def main():
 
     print(f"[gateway] Wrote {OUTPUT_PATH.relative_to(REPO_ROOT)}")
 
-    llama_swap = shutil.which("llama-swap")
+    bin_dir = Path(cfg["server"]["bin_dir"]).expanduser().resolve()
+    configured_bin = bin_dir / "llama-swap"
+    llama_swap = str(configured_bin) if os.access(configured_bin, os.X_OK) else shutil.which("llama-swap")
     if not llama_swap:
         print("[gateway] WARN: llama-swap not found, skipping validation")
         return

@@ -9,7 +9,6 @@ Type=simple
 WorkingDirectory=__REPO_ROOT__
 EnvironmentFile=__ENV_FILE__
 Environment="PATH=__BIN_DIR__:/usr/local/bin:/usr/bin:/bin"
-Environment="RAM_CACHE_DIR=__RAM_CACHE_DIR__"
 ExecStartPre="__REPO_ROOT__/scripts/install/ram_cache.sh" --sync-only
 ExecStart="__BIN_DIR__/llama-swap" -config "__CONFIG_PATH__" -listen __GATEWAY_LISTEN__
 Restart=on-failure

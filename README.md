@@ -1,23 +1,20 @@
 # home-inference-rig
 
-An open-source, portable multi-modal AI inference gateway and hardware-accelerated video rendering rig for **Ubuntu (NVIDIA CUDA)** and **macOS (Apple Silicon / Metal)**.
+An open-source, portable multi-modal AI inference gateway for **Ubuntu (NVIDIA CUDA)** and **macOS (Apple Silicon / Metal)**.
 
-It combines local LLM, vision, image generation, text-to-speech, and programmatic video rendering behind a single, VRAM-aware orchestration layer—designed to run cleanly on a home GPU workstation or Apple Silicon machine and expose services safely over your preferred remote transport.
+It combines local LLM, vision, embeddings, image generation, and text-to-speech behind a single, VRAM-aware orchestration layer—designed to run cleanly on a home GPU workstation or Apple Silicon machine and expose services safely over your preferred remote transport.
 
-## What to Expect in the Final Project
+## What You Get
 
 - **Unified AI Inference Gateway (`llama-swap`):** A single OpenAI-compatible API endpoint (`127.0.0.1:8080`) that automatically loads, unloads, and swaps models on demand across:
   - **Text & Vision LLMs** via `llama.cpp` (`llama-server`)
+  - **Embeddings** (`qwen3-vl-embedding-2b`, `/v1/embeddings`) via `llama.cpp` (`llama-server`)
   - **Image Generation** via `stable-diffusion.cpp` (`sd-server`)
-    - **Text-to-Speech (TTS)** via native `llama.cpp` (`llama-server` / `llama-tts`) running Qwen3-TTS GGUF models with CUDA on Ubuntu and Metal on macOS, without Docker or Python TTS virtual environments.
-- **Hardware-Accelerated Video Rendering (`remotion/`):** A local Fastify render worker (`127.0.0.1:3001`) that turns structured storyboards, generated images, and synthesized voiceovers into rendered `.mp4` videos using Remotion and `ffmpeg`.
-- **MCP Server & CLI (`mcp-server/`):** A local `stdio` Model Context Protocol server (`server-mcp`) and CLI (`server-render`) so coding agents and editors can trigger multi-modal generation and video renders directly.
+  - **Text-to-Speech (TTS)** via native `llama.cpp` (`llama-server` / `llama-tts`) running Qwen3-TTS GGUF models with CUDA on Ubuntu and Metal on macOS, without Docker or Python TTS virtual environments.
 - **Portable Setup & Verification (`scripts/` & `configs/`):** Idempotent installers, health/smoke-test checks, service templates (`systemd --user` / `launchd`), and client config templates.
-- **Loopback-First Security:** All inference and render services bind strictly to `127.0.0.1` with API key authentication, delegating remote access to your chosen ingress layer (SSH tunnel, Caddy/Nginx reverse proxy, or Tailscale).
+- **Loopback-First Security:** All inference services bind strictly to `127.0.0.1` with API key authentication, delegating remote access to your chosen ingress layer (SSH tunnel, Caddy/Nginx reverse proxy, or Tailscale).
 
-## Customizing `settings.yaml`
-
-`settings.yaml` is the single source of truth for non-secret configuration (secrets such as `SERVER_API_KEY` and optional `HF_TOKEN` live in `.env`, never in `settings.yaml`).
+## Server Setup & Verification
 
 1. Copy the example config and secrets file if they do not exist yet:
    ```bash
@@ -25,17 +22,41 @@ It combines local LLM, vision, image generation, text-to-speech, and programmati
    cp .env.example .env
    chmod 600 .env
    ```
-2. Edit `settings.yaml` to match your host:
-   - **`server`**: Loopback bind addresses (`gateway_listen`, `worker_listen`), client URLs (`base_url`, `render_base_url`), binary directory (`bin_dir`), model storage path (`models_dir`), and Linux `tmpfs` target (`ram_cache_dir`).
-   - **`gateway`**: Model startup timeout (`health_check_timeout`) and idle unload timeout (`model_ttl`).
-   - **`groups`**: VRAM swapping policies (`heavy` uses `swap: true, exclusive: true`; `light` uses `swap: false, exclusive: false`).
-   - **`models`**: Enable/disable models (`enabled: true | false`), adjust context window / GPU layers / Jinja tool calling, or add your own GGUF entries.
-   - **`defaults`**: Default model IDs used by verification checks and client integrations (`chat_model`, `vision_model`, `light_chat_model`, etc.).
-3. Apply changes by regenerating the gateway config and restarting the service:
+2. Install native runtimes (`llama.cpp`, `stable-diffusion.cpp`, `llama-swap`, `uv`, `ffmpeg`) and verify the host toolchain:
    ```bash
+   ./scripts/install/core.sh
+   ./scripts/checks/host.sh
+   ```
+3. Download enabled models, generate the `llama-swap` config, optionally sync `cache_mode: ram` models (Linux `tmpfs`), and install the background service (`systemd --user` or `launchd`):
+   ```bash
+   ./scripts/install/models.sh
    ./scripts/install/gateway.sh
+   ./scripts/install/ram_cache.sh # Linux opt-in; no-op on macOS or when all models use disk
    ./scripts/install/services.sh
    ```
+4. Verify the gateway and multimodal endpoints:
+   ```bash
+   ./scripts/checks/gateway.sh             # Local loopback, auth, chat/tools/vision, group swap, and GPU/RAM check
+   ./scripts/checks/gateway.sh --remote    # Remote ingress auth, chat/tools/vision, and group swap check
+   ./scripts/checks/multimodal.sh          # TTS, light chat, embeddings, co-residency, image generation, and swaps
+   ./scripts/checks/multimodal.sh --remote # Remote multimodal verification
+   ```
+
+## Customizing `settings.yaml`
+
+`settings.yaml` is the single source of truth for non-secret configuration (secrets such as `SERVER_API_KEY` and optional `HF_TOKEN` live in `.env`, never in `settings.yaml`).
+
+- **`server`**: Loopback bind address (`gateway_listen`), client URL (`base_url`), binary directory (`bin_dir`), model storage path (`models_dir`), and Linux `tmpfs` target (`ram_cache_dir`).
+- **`gateway`**: Model startup timeout (`health_check_timeout`) and idle unload timeout (`model_ttl`).
+- **`groups`**: VRAM swapping policies (`heavy` uses `swap: true, exclusive: true`; `light` uses `swap: false, exclusive: false`).
+- **`models`**: Enable/disable models (`enabled: true | false`), adjust context window / GPU layers / Jinja tool calling, or add your own GGUF entries.
+- **`defaults`**: Default model IDs used by verification checks and client integrations (`chat_model`, `vision_model`, `light_chat_model`, `embedding_model`, `tts_model`, `image_model`).
+
+Apply changes by regenerating the gateway config and restarting the service:
+```bash
+./scripts/install/gateway.sh
+./scripts/install/services.sh
+```
 
 ## Per-Model Cache Modes (`disk` vs `ram`)
 
@@ -48,19 +69,10 @@ Each model in `settings.yaml` configures its own `cache_mode`:
 
 Services bind strictly to `127.0.0.1`. Choose one ingress method and update `server.base_url` in `settings.yaml` accordingly:
 
-- **Localhost (default):** Connect directly to `http://127.0.0.1:8080` and `http://127.0.0.1:3001`.
-- **SSH Tunnel:** Forward ports from your client machine using [`configs/ingress/ssh-tunnel.example`](configs/ingress/ssh-tunnel.example) (`ssh -N -L 127.0.0.1:8080:127.0.0.1:8080 ...`).
-- **Reverse Proxy (Caddy / Nginx):** Terminate TLS and proxy `/` to `127.0.0.1:8080` and `/render/*` to `127.0.0.1:3001` (with `/ui` blocked by default) using [`configs/ingress/Caddyfile.example`](configs/ingress/Caddyfile.example) or [`configs/ingress/nginx.conf.example`](configs/ingress/nginx.conf.example).
+- **Localhost (default):** Connect directly to `http://127.0.0.1:8080`.
+- **SSH Tunnel:** Forward port `8080` from your client machine using [`configs/ingress/ssh-tunnel.example`](configs/ingress/ssh-tunnel.example) (`ssh -N -L 127.0.0.1:8080:127.0.0.1:8080 ...`).
+- **Reverse Proxy (Caddy / Nginx):** Terminate TLS and proxy `/` to `127.0.0.1:8080` (with `/ui` blocked by default) using [`configs/ingress/Caddyfile.example`](configs/ingress/Caddyfile.example) or [`configs/ingress/nginx.conf.example`](configs/ingress/nginx.conf.example).
 - **Tailscale Serve (optional):** Run `./scripts/ingress/tailscale.sh` to expose HTTPS over your tailnet and update `server.base_url` automatically. Restrict access with [`configs/ingress/tailscale-acl.example.json`](configs/ingress/tailscale-acl.example.json).
-
-### Verifying the Gateway
-
-Run the verification script locally on the server or against your configured remote `server.base_url`:
-
-```bash
-./scripts/checks/gateway.sh          # Local loopback, auth, chat/tools/vision, group swap, and GPU/RAM check
-./scripts/checks/gateway.sh --remote # Remote ingress auth, chat/tools/vision, and group swap check
-```
 
 ## Client Setup & Verification
 

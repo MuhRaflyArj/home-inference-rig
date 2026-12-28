@@ -94,25 +94,6 @@ install_llama_swap() {
   )
 }
 
-install_fnm_node22() {
-  if ! command -v fnm >/dev/null 2>&1 && [[ ! -x "$HOME/.local/share/fnm/fnm" ]]; then
-    log "Installing fnm"
-    curl -fsSL https://fnm.vercel.app/install | bash -s -- --skip-shell
-  fi
-
-  export PATH="$HOME/.local/share/fnm:$PATH"
-  eval "$(fnm env --shell bash)"
-  fnm install 22
-  fnm default 22
-  fnm use 22
-
-  local fnm_bin
-  fnm_bin="$(dirname "$(fnm exec --using=22 which node)")"
-  ln -sfn "$fnm_bin/node" "$HOME/.local/bin/node"
-  ln -sfn "$fnm_bin/npm" "$HOME/.local/bin/npm"
-  ln -sfn "$fnm_bin/npx" "$HOME/.local/bin/npx"
-}
-
 install_uv() {
   if ! command -v uv >/dev/null 2>&1; then
     log "Installing uv"

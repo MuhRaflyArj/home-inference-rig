@@ -60,18 +60,17 @@ def run_serve(args: list[str]):
     detail = res.stderr.strip() or res.stdout.strip()
     raise SystemExit(f"[tailscale] ERROR: tailscale serve failed: {detail}")
 
-def update_settings_urls(base_url: str, render_base_url: str) -> None:
+def update_settings_urls(base_url: str) -> None:
     text = SETTINGS_PATH.read_text(encoding="utf-8")
-    for key, val in (("base_url", base_url), ("render_base_url", render_base_url)):
-        text, count = re.subn(
-            rf"^(\s+{key}:\s*)[^\n#]*?(\s*(?:#.*)?)$",
-            rf'\g<1>"{val}"\g<2>',
-            text,
-            count=1,
-            flags=re.MULTILINE,
-        )
-        if not count:
-            text = re.sub(r"^(server:\s*(?:#.*)?\n)", rf'\g<1>  {key}: "{val}"\n', text, count=1, flags=re.MULTILINE)
+    text, count = re.subn(
+        r"^(\s+base_url:\s*)[^\n#]*?(\s*(?:#.*)?)$",
+        rf'\g<1>"{base_url}"\g<2>',
+        text,
+        count=1,
+        flags=re.MULTILINE,
+    )
+    if not count:
+        text = re.sub(r"^(server:\s*(?:#.*)?\n)", rf'\g<1>  base_url: "{base_url}"\n', text, count=1, flags=re.MULTILINE)
 
     SETTINGS_PATH.write_text(text, encoding="utf-8")
 
@@ -80,18 +79,14 @@ def main():
     server = cfg["server"]
 
     _, gateway_port = parse_listen(str(server.get("gateway_listen", "127.0.0.1:8080")), "server.gateway_listen")
-    _, worker_port = parse_listen(str(server.get("worker_listen", "127.0.0.1:3001")), "server.worker_listen")
 
     dns_name = get_tailscale_dns()
     run_serve(["--bg", f"http://127.0.0.1:{gateway_port}"])
-    run_serve(["--bg", "--set-path=/render", f"http://127.0.0.1:{worker_port}"])
 
     base_url = f"https://{dns_name}"
-    render_base_url = f"{base_url}/render"
-    update_settings_urls(base_url, render_base_url)
+    update_settings_urls(base_url)
 
     print(f"SERVER_BASE_URL={base_url}")
-    print(f"RENDER_BASE_URL={render_base_url}")
 
 if __name__ == "__main__":
     main()

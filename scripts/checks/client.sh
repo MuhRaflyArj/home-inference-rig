@@ -21,7 +21,10 @@ fi
 if [[ -n "$caller_base_url" ]]; then
   SERVER_BASE_URL="$caller_base_url"
   derived_base="${caller_base_url%/}"
-  derived_base="${derived_base%/v1}"
+  while [[ "$derived_base" == */v1 || "$derived_base" == "/v1" ]]; do
+    derived_base="${derived_base%/v1}"
+    derived_base="${derived_base%/}"
+  done
   GATEWAY_URL="${caller_gateway_url:-$derived_base}"
   OPENAI_BASE_URL="${caller_openai_base_url:-${derived_base}/v1}"
 else

@@ -23,10 +23,11 @@ from xml.sax.saxutils import escape as xml_escape
 import yaml
 from dotenv import dotenv_values
 
+from ram_cache import TMPFS_SIZE_OPT
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CONFIG_PATH = REPO_ROOT / "configs" / "llama-swap" / "config.generated.yaml"
 ENV_PATH = REPO_ROOT / ".env"
-TMPFS_SIZE_OPT = "90%"
 
 def load_config() -> dict:
     settings = REPO_ROOT / "settings.yaml"
@@ -114,7 +115,6 @@ def install_linux(cfg: dict, bin_dir: Path, ram_cache_dir: Path, listen: str, po
                 "REPO_ROOT": str(REPO_ROOT),
                 "ENV_FILE": str(ENV_PATH),
                 "BIN_DIR": str(bin_dir),
-                "RAM_CACHE_DIR": str(ram_cache_dir),
                 "CONFIG_PATH": str(CONFIG_PATH),
                 "GATEWAY_LISTEN": listen,
             },

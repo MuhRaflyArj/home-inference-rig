@@ -3,16 +3,43 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPTS_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+REPO_ROOT="$(cd "$SCRIPTS_DIR/.." && pwd)"
+SETTINGS_FILE="$REPO_ROOT/settings.yaml"
 # shellcheck source=../lib/common.sh
 source "$SCRIPTS_DIR/lib/common.sh"
 
 OS="$(detect_os)"
 export PATH="$HOME/.local/bin:$PATH"
+[[ -f "$SETTINGS_FILE" ]] || die "settings.yaml not found at $SETTINGS_FILE"
+command -v uv >/dev/null 2>&1 || die "uv not found. Run scripts/install/core.sh first."
+
+host_paths="$(
+  uv run --no-project --with pyyaml python3 - "$SETTINGS_FILE" <<'PY'
+import sys
+from pathlib import Path
+import yaml
+
+cfg = yaml.safe_load(Path(sys.argv[1]).read_text(encoding="utf-8")) or {}
+server = cfg.get("server") or {}
+bin_dir = server.get("bin_dir")
+models_dir = server.get("models_dir")
+if not isinstance(bin_dir, str) or not bin_dir.strip():
+    raise SystemExit("[check] ERROR: server.bin_dir is missing or empty in settings.yaml")
+if not isinstance(models_dir, str) or not models_dir.strip():
+    raise SystemExit("[check] ERROR: server.models_dir is missing or empty in settings.yaml")
+print(Path(bin_dir).expanduser().resolve())
+print(Path(models_dir).expanduser().resolve())
+PY
+)" || die "Failed to resolve server.bin_dir and server.models_dir from $SETTINGS_FILE"
+
+bin_dir="${host_paths%%$'\n'*}"
+models_dir="${host_paths#*$'\n'}"
+export PATH="$bin_dir:$PATH"
 [[ -d /usr/local/cuda/bin ]] && export PATH="/usr/local/cuda/bin:$PATH"
 [[ -d /usr/local/cuda/lib64 ]] && export LD_LIBRARY_PATH="/usr/local/cuda/lib64:${LD_LIBRARY_PATH:-}"
 
 echo "=== Directories ==="
-ls -ld "$HOME/src" "$HOME/models/llm" "$HOME/models/image" "$HOME/models/tts" "$HOME/.local/bin"
+ls -ld "$HOME/src" "$models_dir" "$bin_dir"
 
 echo "=== Binaries ==="
 llama-server --version
@@ -22,12 +49,9 @@ sd-server --help | sed -n '1,5p'
 llama-swap --version
 uv --version
 
-echo "=== Media & Node 22 ==="
+echo "=== Media ==="
 ffmpeg -version | sed -n '1p'
 ffprobe -version | sed -n '1p'
-node_ver="$(env -i HOME="$HOME" PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" node -v)"
-echo "node: $node_ver"
-[[ "$node_ver" == v22.* ]] || die "Expected Node v22.x, found $node_ver"
 
 if [[ "$OS" == "linux" ]]; then
   echo "=== Ubuntu CUDA & Ollama ==="
