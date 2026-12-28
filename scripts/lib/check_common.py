@@ -145,16 +145,106 @@ def fetch_running(base_url: str, api_key: str, timeout: float) -> set[str]:
     return running
 
 
-def check_models_list(base_url: str, api_key: str, timeout: float, expected: list[str]) -> str:
+def normalize_base_url(raw: str) -> str:
+    parsed = urllib.parse.urlsplit(raw.strip())
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.query or parsed.fragment:
+        raise ValueError(f"invalid URL {raw!r}")
+
+    path = parsed.path.rstrip("/")
+    while path == "/v1" or path.endswith("/v1"):
+        path = path[:-3].rstrip("/")
+
+    return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, path, "", ""))
+
+
+def fetch_models(base_url: str, api_key: str, timeout: float) -> list[str]:
     status, body = http_request("GET", f"{base_url}/v1/models", timeout=timeout, api_key=api_key)
     if status != 200:
         raise RuntimeError(f"HTTP {status}: {body[:160]}")
+    return list(dict.fromkeys(str(m["id"]) for m in json.loads(body).get("data", []) if "id" in m))
 
-    listed = {m["id"] for m in json.loads(body).get("data", []) if "id" in m}
+
+def check_models_list(base_url: str, api_key: str, timeout: float, expected: list[str]) -> str:
+    listed = set(fetch_models(base_url, api_key, timeout))
     missing = [m for m in expected if m not in listed]
     if missing:
         raise RuntimeError(f"enabled defaults missing from /v1/models: {', '.join(missing)}")
     return f"{len(listed)} models listed"
+
+
+def check_embeddings(base_url: str, api_key: str, timeout: float, model: str | None) -> str:
+    if not model:
+        raise SkipCheck("no embedding model configured or detected")
+
+    status, body = http_request(
+        "POST",
+        f"{base_url}/v1/embeddings",
+        timeout=timeout,
+        api_key=api_key,
+        payload={"model": model, "input": "home-inference-rig connectivity check"},
+    )
+    if status != 200:
+        raise RuntimeError(f"{model} returned HTTP {status}: {body[:160]}")
+
+    data = json.loads(body).get("data") or []
+    embedding = data[0].get("embedding") if data and isinstance(data[0], dict) else None
+    if not isinstance(embedding, list) or not embedding or not all(
+        isinstance(v, (int, float)) and not isinstance(v, bool) for v in embedding
+    ):
+        raise RuntimeError(f"{model} returned invalid or empty embedding vector")
+
+    return f"{model} -> {len(embedding)} dims"
+
+
+def check_tool_calling(
+    base_url: str,
+    api_key: str,
+    timeout: float,
+    model: str | None,
+    models_cfg: dict | None = None,
+) -> str:
+    if not model:
+        raise SkipCheck("no chat model configured or detected")
+    if models_cfg is not None and model in models_cfg and not models_cfg[model].get("params", {}).get("jinja"):
+        raise SkipCheck(f"{model} does not have params.jinja enabled")
+
+    msg = chat_completion(
+        base_url,
+        api_key,
+        timeout,
+        {
+            "model": model,
+            "messages": [{"role": "user", "content": "What is the weather in Tokyo?"}],
+            "tools": [
+                {
+                    "type": "function",
+                    "function": {
+                        "name": "get_weather",
+                        "description": "Get current weather for a city",
+                        "parameters": {
+                            "type": "object",
+                            "properties": {"city": {"type": "string"}},
+                            "required": ["city"],
+                        },
+                    },
+                }
+            ],
+            "tool_choice": {"type": "function", "function": {"name": "get_weather"}},
+            "temperature": 0,
+            "max_tokens": 512,
+        },
+    )
+
+    calls = msg.get("tool_calls") or []
+    if not calls:
+        raise RuntimeError(f"{model} returned no tool_calls")
+
+    fn = calls[0].get("function") or {}
+    parsed = json.loads(fn.get("arguments") or "{}")
+    if fn.get("name") != "get_weather" or not isinstance(parsed, dict):
+        raise RuntimeError(f"unexpected tool call: {fn}")
+
+    return f"{model} called get_weather({parsed})"
 
 
 def check_chat(base_url: str, api_key: str, timeout: float, model: str | None, max_tokens: int = 512) -> str:
