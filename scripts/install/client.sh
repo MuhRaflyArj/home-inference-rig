@@ -7,6 +7,11 @@ SCRIPTS_DIR="$(cd "$INSTALL_DIR/.." && pwd)"
 source "$SCRIPTS_DIR/lib/common.sh"
 
 export PATH="$HOME/.local/bin:$PATH"
-command -v uv >/dev/null 2>&1 || die "uv not found. Run scripts/install/core.sh first."
 
-exec uv run --script "$SCRIPTS_DIR/lib/client.py" "$@"
+if command -v uv >/dev/null 2>&1; then
+  exec uv run --script "$SCRIPTS_DIR/lib/client.py" "$@"
+elif command -v python3 >/dev/null 2>&1; then
+  exec python3 "$SCRIPTS_DIR/lib/client.py" "$@"
+else
+  die "uv or python3 not found. Install uv from https://astral.sh/uv or python3."
+fi
