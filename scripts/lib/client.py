@@ -73,6 +73,8 @@ def main() -> None:
         raise SystemExit("[client] ERROR: --url (or SERVER_BASE_URL) is required")
     if not api_key:
         raise SystemExit("[client] ERROR: --api-key (or SERVER_API_KEY) is required")
+    if api_key == "<token_here>":
+        raise SystemExit("[client] ERROR: --api-key (or SERVER_API_KEY) is still placeholder '<token_here>'")
 
     base_url = normalize_url(raw_url)
     env_path = Path.home() / ".config" / "server.env"
