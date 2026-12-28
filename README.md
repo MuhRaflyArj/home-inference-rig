@@ -62,6 +62,27 @@ Run the verification script locally on the server or against your configured rem
 ./scripts/checks/gateway.sh --remote # Remote ingress auth, chat/tools/vision, and group swap check
 ```
 
+## Client Setup & Verification
+
+Configure a client machine (laptop or workstation) to connect over localhost, an SSH tunnel, a reverse proxy, or Tailscale Serve:
+
+1. Provision `~/.config/server.env` (`0600`) and add shell sourcing automatically:
+   ```bash
+   ./scripts/install/client.sh --url https://your-gateway.example.com --api-key "$SERVER_API_KEY"
+   ```
+2. Verify environment exports, `/v1/models`, `/v1/embeddings`, and `/v1/chat/completions` tool calling:
+   ```bash
+   ./scripts/checks/client.sh
+   ./scripts/checks/client.sh --url http://127.0.0.1:8080 --model qwen3.8-27b --embedding-model qwen3-vl-embedding-2b
+   ```
+   When run outside a configured repo (without `settings.yaml`), `scripts/checks/client.sh` auto-detects embedding and chat models from `/v1/models` unless overridden via `--model` / `--embedding-model`.
+
+### Client Configuration Templates
+
+- **OpenCode:** [`configs/clients/opencode.json`](configs/clients/opencode.json)
+- **Hermes Agent:** [`configs/clients/hermes/README.md`](configs/clients/hermes/README.md)
+- **Obsidian Vault RAG:** [`configs/clients/obsidian.md`](configs/clients/obsidian.md)
+
 ## License
 
 Licensed under the [Apache License, Version 2.0](LICENSE).

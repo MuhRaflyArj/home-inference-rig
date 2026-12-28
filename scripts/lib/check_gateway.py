@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import base64
 import io
-import json
 import platform
 import subprocess
 import sys
@@ -28,6 +27,7 @@ from check_common import (
     check_coexistence,
     check_group_swap,
     check_models_list,
+    check_tool_calling,
     enabled_default,
     fetch_running,
     http_request,
@@ -77,51 +77,6 @@ def check_unauth(base_url: str, timeout: float, missing_status: int, missing_bod
         raise RuntimeError(f"expected 401/403, got missing={missing_status} ({missing_body[:80]}), invalid={invalid_status}")
 
     return f"missing={missing_status}, invalid={invalid_status}"
-
-def check_tool_calling(base_url: str, api_key: str, timeout: float, model: str | None, models_cfg: dict) -> str:
-    if not model:
-        raise SkipCheck("defaults.chat_model is missing or disabled in settings.yaml")
-    if not models_cfg[model].get("params", {}).get("jinja"):
-        raise SkipCheck(f"{model} does not have params.jinja enabled")
-
-    msg = chat_completion(
-        base_url,
-        api_key,
-        timeout,
-        {
-            "model": model,
-            "messages": [{"role": "user", "content": "What is the weather in Tokyo?"}],
-            "tools": [
-                {
-                    "type": "function",
-                    "function": {
-                        "name": "get_weather",
-                        "description": "Get current weather for a city",
-                        "parameters": {
-                            "type": "object",
-                            "properties": {"city": {"type": "string"}},
-                            "required": ["city"],
-                        },
-                    },
-                }
-            ],
-            "tool_choice": {"type": "function", "function": {"name": "get_weather"}},
-            "temperature": 0,
-            "max_tokens": 512
-        },
-    )
-
-    calls = msg.get("tool_calls") or []
-    if not calls:
-        raise RuntimeError(f"{model} returned no tool_calls")
-
-    fn = calls[0].get("function") or {}
-    parsed = json.loads(fn.get("arguments") or "{}")
-
-    if fn.get("name") != "get_weather" or not isinstance(parsed, dict):
-        raise RuntimeError(f"unexpected tool call: {fn}")
-
-    return f"{model} called get_weather({parsed})"
 
 
 def check_vision(base_url: str, api_key: str, timeout: float, model: str | None) -> str:
