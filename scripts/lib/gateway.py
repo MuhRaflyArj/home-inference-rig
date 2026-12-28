@@ -62,9 +62,8 @@ def runtime_path(p: str) -> str:
     return "${env.HOME}" + p[1:] if p.startswith("~") else p
 
 def quote_path(p: str) -> str:
-    prefix = "${env.HOME}/"
-    if p.startswith(prefix):
-        return prefix + shlex.quote(p[len(prefix):])
+    # Quote the whole string: llama-swap expands ${env.HOME} before shlex-splitting,
+    # so only whole-string quotes protect spaces in $HOME as well as in the suffix.
     return shlex.quote(p)
 
 def build_llama_cmd(cfg: dict, model: dict, use_ram: bool, base_dir: str) -> str:
@@ -100,7 +99,8 @@ def build_llama_cmd(cfg: dict, model: dict, use_ram: bool, base_dir: str) -> str
         cmd.append(f"--flash-attn {'on' if p['flash_attention'] else 'off'}")
 
     if p.get("kv_cache_type"):
-        cmd.append(f"--cache-type-k {p['kv_cache_type']} --cache-type-v {p['kv_cache_type']}")
+        cache_type = shlex.quote(str(p['kv_cache_type']))
+        cmd.append(f"--cache-type-k {cache_type} --cache-type-v {cache_type}")
 
     if p.get("jinja"):
         cmd.append("--jinja")
@@ -168,8 +168,8 @@ def main():
 
     groups = {
         name: {
-            "swap": bool(g.get("swap", True)),
-            "exclusive": bool(g.get("exclusive", True)),
+            "swap": bool((g or {}).get("swap", True)),
+            "exclusive": bool((g or {}).get("exclusive", True)),
             "members": [],
         }
         for name, g in cfg.get("groups", {}).items()
