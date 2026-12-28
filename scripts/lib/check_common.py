@@ -56,8 +56,8 @@ def enabled_default(cfg: dict, key: str) -> str | None:
 
 def parse_listen(address: str) -> tuple[str, int]:
     ip, sep, port = address.strip().rpartition(":")
-    if not sep or ip != "127.0.0.1" or not port.isdigit() or not 1 <= int(port) <= 65535:
-        raise SystemExit(f"[check] ERROR: server.gateway_listen must be 127.0.0.1:<port>, got {address}")
+    if not sep or ip != "127.0.0.1" or not port.isascii() or not port.isdigit() or not 1 <= int(port) <= 65535:
+        raise SystemExit(f"[check] ERROR: server.gateway_listen must be 127.0.0.1:<port>, got '{address}'")
     return ip, int(port)
 
 

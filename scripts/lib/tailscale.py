@@ -28,11 +28,11 @@ def load_config() -> dict:
     return yaml.safe_load(SETTINGS_PATH.read_text(encoding="utf-8"))
 
 def parse_listen(address: str, field: str) -> tuple[str, int]:
-    ip, port = address.strip().rsplit(":", 1)
-    if ip != "127.0.0.1" or not port.isdigit():
+    ip, sep, port_str = address.strip().rpartition(":")
+    if not sep or ip != "127.0.0.1" or not port_str.isascii() or not port_str.isdigit() or not 1 <= int(port_str) <= 65535:
         raise SystemExit(f"[tailscale] ERROR: {field} must be 127.0.0.1:<port>, got '{address}'")
 
-    return ip, int(port)
+    return ip, int(port_str)
 
 def get_tailscale_dns() -> str:
     if not shutil.which("tailscale"):
