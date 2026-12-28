@@ -4,6 +4,7 @@
 # dependencies = [
 #   "pyyaml>=6.0",
 #   "huggingface_hub>=0.25",
+#   "python-dotenv>=1.0",
 # ]
 # ///
 
@@ -16,6 +17,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import yaml
+from dotenv import load_dotenv
 from huggingface_hub import hf_hub_download
 from huggingface_hub.errors import HfHubHTTPError
 
@@ -78,16 +80,16 @@ def download_file(
     dest_dir: Path,
     force: bool,
     dry_run: bool,
-) -> None:
+) -> bool:
     dest = dest_dir / filename
     if not force and dest.is_file() and dest.stat().st_size > 0:
         prefix = "[Download] [dry-run] skipped" if dry_run else "[Download] skipped"
         print(f"{prefix}: {name} | {repo} :: {filename} -> {dest}")
-        return
+        return True
 
     if dry_run:
         print(f"[Download] [dry-run] would download: {name} | {repo} :: {filename} -> {dest}")
-        return
+        return True
 
     print(f"[Download] downloading: {name} | {repo} :: {filename} -> {dest}")
     dest_dir.mkdir(parents=True, exist_ok=True)
@@ -98,11 +100,16 @@ def download_file(
             local_dir=str(dest_dir),
             force_download=force,
         )
-    except HfHubHTTPError:
+    except HfHubHTTPError as exc:
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+        hint = " Check HF_TOKEN in .env (and that the repo is not gated)." if status in (401, 403) else ""
         print(
-            f"[Download] WARN: {name} | {repo} :: {filename} is unavailable or could not be downloaded.",
+            f"[Download] WARN: {name} | {repo} :: {filename} is unavailable or could not be downloaded"
+            f"{f' (HTTP {status})' if status else ''}.{hint}",
             file=sys.stderr,
         )
+        return False
+    return True
 
 
 def ensure_dirs(cfg: dict, profiles: set[str], dry_run: bool) -> None:
@@ -131,6 +138,9 @@ def ensure_dirs(cfg: dict, profiles: set[str], dry_run: bool) -> None:
 
 def main() -> None:
     args = parse_args()
+    env_path = REPO_ROOT / ".env"
+    if env_path.is_file():
+        load_dotenv(env_path)
     cfg = load_config(args.dry_run)
 
     models_dir = Path(cfg["server"]["models_dir"]).expanduser().resolve()
@@ -150,8 +160,14 @@ def main() -> None:
 
     ensure_dirs(cfg, profiles, args.dry_run)
 
+    failures = []
     for name, repo, filename, dest_dir in files:
-        download_file(name, repo, filename, dest_dir, args.force, args.dry_run)
+        if not download_file(name, repo, filename, dest_dir, args.force, args.dry_run):
+            failures.append((name, repo, filename))
+
+    if failures:
+        listed = "\n  - ".join(f"{name} | {repo} :: {filename}" for name, repo, filename in failures)
+        raise SystemExit(f"[models] ERROR: {len(failures)} download(s) failed:\n  - {listed}")
 
 
 if __name__ == "__main__":
