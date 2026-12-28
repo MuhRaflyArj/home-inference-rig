@@ -39,8 +39,10 @@ preflight_ubuntu() {
   cuda_arch="$(detect_cuda_arch)"
   nvcc_bin="$(resolve_nvcc)"
   nvcc_ver="$("$nvcc_bin" --version | sed -n 's/.*release \([0-9]\+\.[0-9]\+\).*/\1/p')"
+  [[ -n "$nvcc_ver" ]] || die "Could not parse nvcc version from '$nvcc_bin --version' output"
   major="${nvcc_ver%%.*}"
   minor="${nvcc_ver##*.}"
+  [[ "$major" =~ ^[0-9]+$ && "$minor" =~ ^[0-9]+$ ]] || die "Could not parse nvcc version from '$nvcc_bin --version' output (got '${nvcc_ver}')."
 
   log "Detected GPU compute capability: sm_${cuda_arch}, nvcc: ${nvcc_bin} (${nvcc_ver})"
 
