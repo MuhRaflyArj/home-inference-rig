@@ -185,7 +185,9 @@ def main():
     if not files and not args.mount_only:
         if is_tmpfs_mounted(ram_cache_dir):
             prune_stale(ram_cache_dir, set(), args.dry_run)
-        print("[ram-cache] No enabled models use cache_mode: ram; nothing to do.")
+            print("[ram-cache] No enabled models use cache_mode: ram; pruned stale tmpfs files.")
+        else:
+            print("[ram-cache] No enabled models use cache_mode: ram; nothing to do.")
         return
 
     if not args.mount_only:
