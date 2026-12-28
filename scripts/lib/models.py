@@ -140,7 +140,7 @@ def main() -> None:
     args = parse_args()
     env_path = REPO_ROOT / ".env"
     if env_path.is_file():
-        load_dotenv(env_path)
+        load_dotenv(env_path, override=True)
     cfg = load_config(args.dry_run)
 
     models_dir = Path(cfg["server"]["models_dir"]).expanduser().resolve()
@@ -160,7 +160,7 @@ def main() -> None:
 
     ensure_dirs(cfg, profiles, args.dry_run)
 
-    failures = []
+    failures: list[tuple[str, str, str]] = []
     for name, repo, filename, dest_dir in files:
         if not download_file(name, repo, filename, dest_dir, args.force, args.dry_run):
             failures.append((name, repo, filename))
