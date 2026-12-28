@@ -83,14 +83,15 @@ install_llama_swap() {
   [[ -n "$version" ]] || die "Failed to resolve latest llama-swap version"
 
   tmp_dir="$(mktemp -d)"
-  trap 'rm -rf "$tmp_dir"' RETURN
   url="https://github.com/mostlygeek/llama-swap/releases/download/${version}/llama-swap_${version#v}_${os}_${arch}.tar.gz"
 
-  log "Installing llama-swap $version (${os}_${arch})"
-  curl -fsSL -o "$tmp_dir/llama-swap.tar.gz" "$url"
-  tar -xzf "$tmp_dir/llama-swap.tar.gz" -C "$tmp_dir"
-  install -m 0755 "$tmp_dir/llama-swap" "$HOME/.local/bin/llama-swap"
-  rm -rf "$tmp_dir"
+  (
+    trap 'rm -rf "$tmp_dir"' EXIT
+    log "Installing llama-swap $version (${os}_${arch})"
+    curl -fsSL -o "$tmp_dir/llama-swap.tar.gz" "$url"
+    tar -xzf "$tmp_dir/llama-swap.tar.gz" -C "$tmp_dir"
+    install -m 0755 "$tmp_dir/llama-swap" "$HOME/.local/bin/llama-swap"
+  )
 }
 
 install_fnm_node22() {
