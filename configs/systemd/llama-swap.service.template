@@ -1,10 +1,10 @@
-
 [Unit]
 Description=Home Inference Rig - llama-swap Gateway
 After=network-online.target
 Wants=network-online.target
 
 [Service]
+TimeoutStartSec=0
 Type=simple
 WorkingDirectory=__REPO_ROOT__
 EnvironmentFile=__ENV_FILE__
