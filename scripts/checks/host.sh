@@ -63,7 +63,7 @@ else
     [[ -n "$bin_path" ]] || die "$bin not found in PATH"
     otool_out="$(otool -L "$bin_path")" || die "otool -L failed for $bin ($bin_path)"
     echo "$otool_out"
-    if ! grep -qiE 'Frameworks/(Metal|Accelerate)(\.framework|$)|(^|[/[:space:]])lib(Metal|Accelerate)' <<<"$otool_out"; then
+    if ! grep -qiE 'Frameworks/Metal(\.framework|$)|(^|[/[:space:]])libMetal' <<<"$otool_out"; then
       metal_link=false
       while IFS= read -r dylib; do
         [[ -n "$dylib" ]] || continue
@@ -77,12 +77,12 @@ else
             dep="$(dirname "$bin_path")/${dylib#@*/}" ;;
         esac
         [[ -f "$dep" ]] || continue
-        if otool -L "$dep" 2>/dev/null | grep -qiE 'Frameworks/(Metal|Accelerate)(\.framework|$)|(^|[/[:space:]])lib(Metal|Accelerate)|libggml-metal'; then
+        if otool -L "$dep" 2>/dev/null | grep -qiE 'Frameworks/Metal(\.framework|$)|(^|[/[:space:]])libMetal|libggml-metal'; then
           metal_link=true
           break
         fi
       done < <(echo "$otool_out" | awk 'NR > 1 {print $1}' | grep -E '\.dylib$' || true)
-      [[ "$metal_link" == true ]] || die "$bin ($bin_path) is not linked against Metal/Accelerate (CPU-only build?)"
+      [[ "$metal_link" == true ]] || die "$bin ($bin_path) is not linked against Metal (CPU-only build?)"
     fi
   done
 fi
