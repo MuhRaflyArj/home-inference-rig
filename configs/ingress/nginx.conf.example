@@ -2,7 +2,9 @@
 # /ui is blocked by default; replace the /ui blocks with allow/deny or auth_basic to expose it.
 
 server {
-    listen 443 ssl http2;
+    listen 443 ssl;
+    http2 on;
+    client_max_body_size 50m;
     server_name inference.example.com;
 
     ssl_certificate     /etc/ssl/certs/inference.example.com.pem;
