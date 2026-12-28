@@ -40,15 +40,36 @@ if [[ "$OS" == "linux" ]]; then
     bin_path="$(readlink -f "$(command -v "$bin")")"
     ldd_out="$(ldd "$bin_path")"
     echo "=== $bin CUDA Linking ==="
-    echo "$ldd_out" | grep -E "cuda|cublas" || true
+    echo "$ldd_out" | grep -iE "cuda|cublas" || true
     if echo "$ldd_out" | grep -q "not found"; then
       die "Missing shared library in $bin ($bin_path)"
     fi
+    if ! echo "$ldd_out" | grep -qiE "cuda|cublas"; then
+      ggml_lib="$(echo "$ldd_out" | grep -oE '[^[:space:]]*libggml-cuda[^[:space:]]*\.so[^[:space:]]*' | head -n1 || true)"
+      if [[ -n "$ggml_lib" ]] && [[ -f "$ggml_lib" ]] && ldd "$ggml_lib" | grep -qiE "cuda|cublas"; then
+        echo "$bin links CUDA via $ggml_lib"
+      else
+        die "$bin ($bin_path) is not linked against CUDA/cuBLAS (CPU-only build?)"
+      fi
+    fi
   done
-  
+
 else
   for bin in llama-server llama-tts sd-server; do
     echo "=== macOS Metal Linking ==="
-    otool -L "$(command -v "$bin")"
+    bin_path="$(command -v "$bin")"
+    otool_out="$(otool -L "$bin_path")"
+    echo "$otool_out"
+    if ! echo "$otool_out" | grep -qiE "Metal|Accelerate|libggml-metal"; then
+      metal_link=false
+      while IFS= read -r dylib; do
+        [[ -n "$dylib" && -f "$dylib" ]] || continue
+        if otool -L "$dylib" | grep -qiE "Metal|Accelerate"; then
+          metal_link=true
+          break
+        fi
+      done < <(echo "$otool_out" | awk 'NR > 1 {print $1}' | grep -E '\.dylib$' || true)
+      $metal_link || die "$bin ($bin_path) is not linked against Metal/Accelerate (CPU-only build?)"
+    fi
   done
 fi
