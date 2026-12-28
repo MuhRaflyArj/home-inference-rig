@@ -7,11 +7,16 @@ SCRIPTS_DIR="$(cd "$CHECK_DIR/.." && pwd)"
 source "$SCRIPTS_DIR/lib/common.sh"
 
 export PATH="$HOME/.local/bin:$PATH"
-command -v uv >/dev/null 2>&1 || die "uv not found. Run scripts/install/core.sh first."
+command -v uv >/dev/null 2>&1 || die "uv not found. Install uv from https://astral.sh/uv (client hosts do not need scripts/install/core.sh)."
 
+caller_base_url="${SERVER_BASE_URL:-}"
+caller_api_key="${SERVER_API_KEY:-}"
 if [[ -f "$HOME/.config/server.env" ]]; then
   # shellcheck source=/dev/null
   source "$HOME/.config/server.env"
 fi
+[[ -n "$caller_base_url" ]] && SERVER_BASE_URL="$caller_base_url"
+[[ -n "$caller_api_key" ]] && SERVER_API_KEY="$caller_api_key"
+export SERVER_BASE_URL="${SERVER_BASE_URL:-}" SERVER_API_KEY="${SERVER_API_KEY:-}"
 
 exec uv run --script "$SCRIPTS_DIR/lib/check_client.py" "$@"

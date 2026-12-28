@@ -44,7 +44,7 @@ def load_optional_config() -> dict | None:
 
 
 def check_env_vars() -> str:
-    required = ("SERVER_API_KEY", "SERVER_BASE_URL", "GATEWAY_URL", "OPENAI_BASE_URL")
+    required = ("SERVER_API_KEY", "SERVER_BASE_URL", "GATEWAY_URL", "OPENAI_BASE_URL", "OPENAI_API_KEY")
     values = {k: os.environ.get(k, "").strip() for k in required}
 
     missing = [k for k, v in values.items() if not v]
@@ -52,6 +52,10 @@ def check_env_vars() -> str:
         raise RuntimeError(f"missing env vars: {', '.join(missing)}")
     if values["SERVER_API_KEY"] == "<token_here>":
         raise RuntimeError("SERVER_API_KEY is still placeholder '<token_here>'")
+    if values["OPENAI_API_KEY"] == "<token_here>":
+        raise RuntimeError("OPENAI_API_KEY is still placeholder '<token_here>'")
+    if values["OPENAI_API_KEY"] != values["SERVER_API_KEY"]:
+        raise RuntimeError("OPENAI_API_KEY != SERVER_API_KEY")
 
     server_url = normalize_base_url(values["SERVER_BASE_URL"])
     gateway_url = normalize_base_url(values["GATEWAY_URL"])
@@ -111,7 +115,9 @@ def main() -> None:
             raise RuntimeError(f"enabled models missing from /v1/models: {', '.join(missing)}")
         return f"{len(listed_models)} models listed"
 
-    run_check(results, "models-list", check_models)
+    if not run_check(results, "models-list", check_models):
+        print_summary(results, "client")
+        sys.exit(1)
 
     embedding_model = (
         args.embedding_model
