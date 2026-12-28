@@ -101,7 +101,6 @@ main() {
   fi
 
   install_llama_swap
-  install_fnm_node22
   install_uv
 
   log "Ubuntu setup complete. Run $SCRIPTS_DIR/checks/host.sh to verify."
