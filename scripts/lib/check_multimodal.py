@@ -28,6 +28,7 @@ from check_common import (
     base_arg_parser,
     check_chat,
     check_coresidency,
+    check_embeddings,
     check_group_swap,
     check_models_list,
     enabled_default,
@@ -171,36 +172,6 @@ def check_image_gen(
         raise RuntimeError(f"expected {w}x{h}, got {img_size[0]}x{img_size[1]}")
 
     return f"{model} -> PNG {w}x{h} ({len(img_bytes)} bytes)"
-
-
-def check_embeddings(
-    base_url: str,
-    api_key: str,
-    timeout: float,
-    model: str | None,
-) -> str:
-    if not model:
-        raise SkipCheck("defaults.embedding_model is missing or disabled in settings.yaml")
-
-    status, body = http_request(
-        "POST",
-        f"{base_url}/v1/embeddings",
-        timeout=timeout,
-        api_key=api_key,
-        payload={
-            "model": model,
-            "input": "Hello, this is an embedding verification check.",
-        },
-    )
-    if status != 200:
-        raise RuntimeError(f"{model} returned HTTP {status}: {body[:160]}")
-
-    items = json.loads(body).get("data") or []
-    vector = items[0].get("embedding") if items else None
-    if not isinstance(vector, list) or not vector or not all(isinstance(v, (int, float)) for v in vector):
-        raise RuntimeError(f"{model} returned invalid embedding vector")
-
-    return f"{model} -> {len(vector)}-dim vector"
 
 
 def main() -> None:
