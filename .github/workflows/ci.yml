@@ -31,7 +31,7 @@ jobs:
           done
 
       - name: Run shellcheck
-        run: shellcheck -x scripts/*/*.sh
+        run: shellcheck -x -P SCRIPTDIR scripts/*/*.sh
 
       - name: Set up Python
         uses: actions/setup-python@v5
