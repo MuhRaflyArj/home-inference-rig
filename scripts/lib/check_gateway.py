@@ -12,8 +12,6 @@ from __future__ import annotations
 
 import base64
 import io
-import platform
-import subprocess
 import sys
 import urllib.error
 
@@ -26,8 +24,10 @@ from check_common import (
     check_chat,
     check_coexistence,
     check_group_swap,
+    check_loopback_binding,
     check_models_list,
     check_tool_calling,
+    check_unauth,
     enabled_default,
     fetch_running,
     http_request,
@@ -43,40 +43,6 @@ def make_mock_image(size: tuple[int, int]=(16,16), rgb: tuple[int, int, int]=(22
     buf = io.BytesIO()
     Image.new("RGB", size, rgb).save(buf, format="PNG")
     return base64.b64encode(buf.getvalue()).decode("ascii")
-
-def check_loopback_binding(port: int) -> str:
-    system = platform.system()
-    if system == "Linux":
-        cmd, col, skip = ["ss", "-ltnH", f"sport = :{port}"], 3, 0
-    elif system == "Darwin":
-        cmd, col, skip = ["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN"], 8, 1
-    else:
-        raise RuntimeError(f"unsupported OS: {system}")
-
-    res = subprocess.run(cmd, capture_output=True, text=True)
-    if res.returncode != 0:
-        raise RuntimeError((res.stderr or res.stdout).strip() or f"no listener on port {port}")
-
-    addrs = [
-        parts[col]
-        for line in res.stdout.splitlines()[skip:]
-        if len(parts := line.split()) > col
-    ]
-    if not addrs:
-        raise RuntimeError(f"no listener found on port {port}")
-
-    bad = [a for a in addrs if a != f"127.0.0.1:{port}"]
-    if bad:
-        raise RuntimeError(f"non-loopback bindings detected: {', '.join(bad)}")
-
-    return f"listening strictly on 127.0.0.1:{port}"
-
-def check_unauth(base_url: str, timeout: float, missing_status: int, missing_body: str) -> str:
-    invalid_status, _ = http_request("GET", f"{base_url}/v1/models", timeout=timeout, api_key="invalid-api-key")
-    if missing_status not in (401, 403) or invalid_status not in (401, 403):
-        raise RuntimeError(f"expected 401/403, got missing={missing_status} ({missing_body[:80]}), invalid={invalid_status}")
-
-    return f"missing={missing_status}, invalid={invalid_status}"
 
 
 def check_vision(base_url: str, api_key: str, timeout: float, model: str | None) -> str:
