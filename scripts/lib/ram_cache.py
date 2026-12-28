@@ -183,6 +183,8 @@ def main():
 
     files = collect_ram_files(cfg, models_dir, ram_cache_dir)
     if not files and not args.mount_only:
+        if is_tmpfs_mounted(ram_cache_dir):
+            prune_stale(ram_cache_dir, set(), args.dry_run)
         print("[ram-cache] No enabled models use cache_mode: ram; nothing to do.")
         return
 
