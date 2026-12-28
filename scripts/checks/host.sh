@@ -37,16 +37,18 @@ if [[ "$OS" == "linux" ]]; then
   nvidia-smi --query-gpu=name,compute_cap,memory.total,driver_version --format=csv
 
   for bin in llama-server llama-tts sd-server; do
-    bin_path="$(readlink -f "$(command -v "$bin")")"
-    ldd_out="$(ldd "$bin_path")"
+    bin_path="$(command -v "$bin" || true)"
+    [[ -n "$bin_path" ]] || die "$bin not found in PATH"
+    bin_path="$(readlink -f "$bin_path")"
+    ldd_out="$(ldd "$bin_path")" || die "ldd failed for $bin ($bin_path)"
     echo "=== $bin CUDA Linking ==="
-    echo "$ldd_out" | grep -iE "cuda|cublas" || true
-    if echo "$ldd_out" | grep -q "not found"; then
+    echo "$ldd_out" | grep -iE '(^|[/[:space:]])lib(cuda|cublas|cudart)[^[:space:]]*\.so' || true
+    if grep -qi "not found" <<<"$ldd_out"; then
       die "Missing shared library in $bin ($bin_path)"
     fi
-    if ! echo "$ldd_out" | grep -qiE "cuda|cublas"; then
-      ggml_lib="$(echo "$ldd_out" | grep -oE '[^[:space:]]*libggml-cuda[^[:space:]]*\.so[^[:space:]]*' | head -n1 || true)"
-      if [[ -n "$ggml_lib" ]] && [[ -f "$ggml_lib" ]] && ldd "$ggml_lib" | grep -qiE "cuda|cublas"; then
+    if ! grep -qiE '(^|[/[:space:]])lib(cuda|cublas|cudart)[^[:space:]]*\.so' <<<"$ldd_out"; then
+      ggml_lib="$(echo "$ldd_out" | awk '$1 ~ /libggml-cuda/ && $2 == "=>" && $3 ~ /^\// {print $3; exit}')"
+      if [[ -n "$ggml_lib" ]] && [[ -f "$ggml_lib" ]] && ldd "$ggml_lib" 2>/dev/null | grep -qiE '(^|[/[:space:]])lib(cuda|cublas|cudart)[^[:space:]]*\.so'; then
         echo "$bin links CUDA via $ggml_lib"
       else
         die "$bin ($bin_path) is not linked against CUDA/cuBLAS (CPU-only build?)"
@@ -57,19 +59,30 @@ if [[ "$OS" == "linux" ]]; then
 else
   for bin in llama-server llama-tts sd-server; do
     echo "=== macOS Metal Linking ==="
-    bin_path="$(command -v "$bin")"
-    otool_out="$(otool -L "$bin_path")"
+    bin_path="$(command -v "$bin" || true)"
+    [[ -n "$bin_path" ]] || die "$bin not found in PATH"
+    otool_out="$(otool -L "$bin_path")" || die "otool -L failed for $bin ($bin_path)"
     echo "$otool_out"
-    if ! echo "$otool_out" | grep -qiE "Metal|Accelerate|libggml-metal"; then
+    if ! grep -qiE 'Frameworks/(Metal|Accelerate)(\.framework|$)|(^|[/[:space:]])lib(Metal|Accelerate)' <<<"$otool_out"; then
       metal_link=false
       while IFS= read -r dylib; do
-        [[ -n "$dylib" && -f "$dylib" ]] || continue
-        if otool -L "$dylib" | grep -qiE "Metal|Accelerate"; then
+        [[ -n "$dylib" ]] || continue
+        dep="$dylib"
+        case "$dylib" in
+          @rpath/*)
+            for rpath in $(otool -l "$bin_path" 2>/dev/null | awk '$1 == "load" && $2 == "path" {print $3}'); do
+              [[ -f "$rpath/${dylib#@rpath/}" ]] && { dep="$rpath/${dylib#@rpath/}"; break; }
+            done ;;
+          @loader_path/*|@executable_path/*)
+            dep="$(dirname "$bin_path")/${dylib#@*/}" ;;
+        esac
+        [[ -f "$dep" ]] || continue
+        if otool -L "$dep" 2>/dev/null | grep -qiE 'Frameworks/(Metal|Accelerate)(\.framework|$)|(^|[/[:space:]])lib(Metal|Accelerate)|libggml-metal'; then
           metal_link=true
           break
         fi
       done < <(echo "$otool_out" | awk 'NR > 1 {print $1}' | grep -E '\.dylib$' || true)
-      $metal_link || die "$bin ($bin_path) is not linked against Metal/Accelerate (CPU-only build?)"
+      [[ "$metal_link" == true ]] || die "$bin ($bin_path) is not linked against Metal/Accelerate (CPU-only build?)"
     fi
   done
 fi
