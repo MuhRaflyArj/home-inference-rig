@@ -102,3 +102,10 @@ install_uv() {
       | env UV_INSTALL_DIR="$HOME/.local/bin" UV_NO_MODIFY_PATH=1 sh
   fi
 }
+
+install_qev() {
+  if ! command -v qev >/dev/null 2>&1; then
+    log "Installing qev (onejev)"
+    uv tool install "qev @ git+https://github.com/OmniJev/OneJev.git"
+  fi
+}
