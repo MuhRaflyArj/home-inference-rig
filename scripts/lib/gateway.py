@@ -296,6 +296,23 @@ def build_custom_cmd(cfg: dict, name: str, model: dict, base_dir: str) -> str:
         )
     return rendered
 
+def build_whisper_cmd(cfg: dict, model: dict, use_ram: bool, base_dir: str) -> str:
+    p = model.get("params", {})
+    model_dir = f"{base_dir}/{model['source']['subdir'].strip('/')}"
+    cmd = [
+        quote_path(f"{runtime_path(cfg['server']['bin_dir'])}/uv"),
+        "run",
+        "--script",
+        quote_path(f"{REPO_ROOT / 'scripts' / 'engines' / 'whisper_server.py'}"),
+        "--host 127.0.0.1",
+        "--port ${PORT}",
+        f"--model-dir {quote_path(model_dir)}",
+        f"--model-size {shlex.quote(str(p.get('model_size', 'large-v3-turbo')))}",
+        f"--device {shlex.quote(str(p.get('device', 'auto')))}",
+        f"--compute-type {shlex.quote(str(p.get('compute_type', 'float16')))}",
+    ]
+    return " ".join(cmd)
+
 def build_model_entry(cfg: dict, name: str, model: dict, default_ttl: int) -> dict:
     use_ram = model.get("cache_mode", "disk") == "ram" and platform.system() != "Darwin"
     base_dir = runtime_path(cfg["server"]["ram_cache_dir"] if use_ram else cfg["server"]["models_dir"])
@@ -330,6 +347,12 @@ def build_model_entry(cfg: dict, name: str, model: dict, default_ttl: int) -> di
     elif engine == "custom":
         entry = {
             "cmd": build_custom_cmd(cfg, name, model, base_dir),
+            "ttl": ttl,
+            "checkEndpoint": "/health",
+        }
+    elif engine == "faster-whisper":
+        entry = {
+            "cmd": build_whisper_cmd(cfg, model, use_ram, base_dir),
             "ttl": ttl,
             "checkEndpoint": "/health",
         }

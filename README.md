@@ -11,6 +11,7 @@ It combines local LLM, vision, embeddings, image generation, and text-to-speech 
   - **Embeddings** (`qwen3-vl-embedding-2b`, `/v1/embeddings`) via `llama.cpp` (`llama-server`)
   - **Image Generation** via `stable-diffusion.cpp` (`sd-server`)
   - **Text-to-Speech (TTS)** via native `llama.cpp` (`llama-server` / `llama-tts`) running Qwen3-TTS GGUF models with CUDA on Ubuntu and Metal on macOS, without Docker or Python TTS virtual environments.
+  - **Speech-to-Text (STT)** via a PEP 723 `faster-whisper` engine (`scripts/engines/whisper_server.py`) serving OpenAI-compatible `/v1/audio/transcriptions` with `verbose_json` word timestamps behind the same gateway — CUDA or CPU (`device: auto`), no separate OS service.
 - **Portable Setup & Verification (`scripts/` & `configs/`):** Idempotent installers, health/smoke-test checks, service templates (`systemd --user` / `launchd`), and client config templates.
 - **Loopback-First Security:** All inference services bind strictly to `127.0.0.1` with API key authentication, delegating remote access to your chosen ingress layer (SSH tunnel, Caddy/Nginx reverse proxy, or Tailscale).
 
@@ -42,6 +43,7 @@ It combines local LLM, vision, embeddings, image generation, and text-to-speech 
    ./scripts/checks/gateway.sh --remote    # Remote ingress auth, chat/tools/vision, and group swap check
    ./scripts/checks/multimodal.sh          # TTS, light chat, embeddings, co-residency, image generation, and swaps
    ./scripts/checks/multimodal.sh --remote # Remote multimodal verification
+   ./scripts/checks/stt.sh                  # STT transcription, word timestamps, auth rejection
    ```
 
 ## Customizing `settings.yaml`

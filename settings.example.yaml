@@ -241,6 +241,29 @@ models:
       ple_io: "direct"
       vram_reserve_mib: 512
 
+  faster-whisper-large-v3-turbo:
+    enabled: true
+    profile: "stt"
+    engine: "faster-whisper"
+    group: "light"
+    cache_mode: "disk"
+    # light group: co-resides with other light models; heavy requests evict it.
+    # Caveat on 16GB VRAM hosts: loading fp16 whisper on top of a resident
+    # 27B (~13-14GB) may OOM — llama-swap does not evict heavy for light loads.
+    source:
+      repo: "mobiuslabsgmbh/faster-whisper-large-v3-turbo"
+      files:
+        - "model.bin"
+        - "config.json"
+        - "preprocessor_config.json"
+        - "tokenizer.json"
+        - "vocabulary.json"
+      subdir: "stt/faster-whisper-large-v3-turbo"
+    params:
+      model_size: "large-v3-turbo"
+      device: "auto"
+      compute_type: "float16"
+
 defaults:
   chat_model: "qwen3.8-27b"
   vision_model: "qwen3.8-27b-vision"
@@ -250,3 +273,4 @@ defaults:
   image_model: "flux"
   reranker_model: "qwen3-reranker-4b"
   decision_model: "onejev-9b"
+  stt_model: "faster-whisper-large-v3-turbo"
