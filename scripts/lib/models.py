@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import shutil
+import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -143,6 +144,20 @@ def ensure_dirs(cfg: dict, profiles: set[str], dry_run: bool) -> None:
                     print(f"[models] {key} ready: {target}")
 
 
+def warm_stt_env() -> None:
+    uv = shutil.which("uv") or str(Path.home() / ".local/bin/uv")
+    print("[models] warming faster-whisper uv environment...")
+    res = subprocess.run(
+        [uv, "run", "--script", str(REPO_ROOT / "scripts/engines/whisper_server.py"), "--help"],
+        capture_output=True,
+        text=True,
+    )
+    if res.returncode != 0:
+        raise SystemExit(
+            f"[models] ERROR: faster-whisper environment warmup failed:\n{(res.stderr or res.stdout).strip()}"
+        )
+    print("[models] faster-whisper uv environment ready")
+
 def main() -> None:
     args = parse_args()
     env_path = REPO_ROOT / ".env"
@@ -183,6 +198,11 @@ def main() -> None:
     if failures:
         listed = "\n  - ".join(f"{name} | {repo} :: {filename}" for name, repo, filename in failures)
         raise SystemExit(f"[models] ERROR: {len(failures)} download(s) failed:\n  - {listed}")
+
+    if not args.dry_run and (not profiles or "stt" in profiles) and any(
+        m.get("enabled") and m.get("profile") == "stt" for m in cfg["models"].values()
+    ):
+        warm_stt_env()
 
 
 if __name__ == "__main__":
