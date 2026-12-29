@@ -402,7 +402,12 @@ def check_tool_calling(
 ) -> str:
     if not model:
         raise SkipCheck("no chat model configured or detected")
-    if models_cfg is not None and model in models_cfg and not models_cfg[model].get("params", {}).get("jinja"):
+    if (
+        models_cfg is not None
+        and model in models_cfg
+        and models_cfg[model].get("engine", "llama-server") == "llama-server"
+        and not models_cfg[model].get("params", {}).get("jinja")
+    ):
         raise SkipCheck(f"{model} does not have params.jinja enabled")
 
     msg = chat_completion(

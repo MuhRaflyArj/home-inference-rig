@@ -22,69 +22,61 @@ groups:
     persistent: true
 
 models:
-  qwen3.8-27b:
+  # Primary Blackwell-optimized basalt LLMs (local weights; llama-server remains
+  # installed for embeddings, reranker, TTS, qev, and macOS/non-Blackwell hosts).
+  muse-glimmer-30b:
     enabled: true
     profile: "llm"
-    engine: "llama-server"
+    engine: "basalt"
     group: "heavy"
     cache_mode: "disk"
-    source:
-      repo: "unsloth/Qwen3.8-27B-GGUF"
-      files: ["Qwen3.8-27B-UD-Q3_K_XL.gguf"]
-      subdir: "llm/Qwen3.8-27B-GGUF"
+    source_type: "local"
     params:
-      model_file: "Qwen3.8-27B-UD-Q3_K_XL.gguf"
-      context_window: 32768
-      gpu_layers: 99
-      flash_attention: true
-      kv_cache_type: "q8_0"
-      jinja: true
-      reasoning_format: "deepseek"
+      model_path: "~/models/basalt/muse-glimmer-30b.basalt"
+      alias: "muse-glimmer-30b"
+      max_context: 32768
+      kv: "int8"
+      ple_io: "direct"
+      vision: "dynamic"
+      vram_reserve_mib: 512
 
-  qwen3.8-27b-vision:
+  qwen4-35b:
     enabled: true
     profile: "llm"
-    engine: "llama-server"
+    engine: "basalt"
     group: "heavy"
     cache_mode: "disk"
-    source:
-      repo: "unsloth/Qwen3.8-27B-GGUF"
-      files: ["Qwen3.8-27B-UD-Q3_K_XL.gguf", "mmproj-F16.gguf"]
-      subdir: "llm/Qwen3.8-27B-GGUF"
+    source_type: "local"
     params:
-      model_file: "Qwen3.8-27B-UD-Q3_K_XL.gguf"
-      mmproj_file: "mmproj-F16.gguf"
-      context_window: 32768
-      gpu_layers: 99
-      flash_attention: true
-      kv_cache_type: "q8_0"
-      jinja: true
-      reasoning_format: "deepseek"
-  
-  kev-9b-v2:
-    enabled: true
-    profile: "llm"
-    engine: "llama-server"
-    group: "light"
-    cache_mode: "disk"
-    source:
-      repo: "mradermacher/kev-9b-merged-GGUF"
-      files: ["kev-9b-merged.Q4_K_M.gguf"]
-      subdir: "llm/kev-9b-merged-GGUF"
-    params:
-      model_file: "kev-9b-merged.Q4_K_M.gguf"
-      context_window: 16384
-      gpu_layers: 99
-      flash_attention: true
-      kv_cache_type: "q8_0"
-      jinja: true
+      model_path: "~/models/basalt/qwen4-35b.basalt"
+      alias: "qwen4-35b"
+      max_context: 32768
+      kv: "int8"
+      ple_io: "direct"
+      vram_reserve_mib: 512
 
+  gemma4-26b:
+    enabled: false
+    profile: "llm"
+    engine: "basalt"
+    group: "heavy"
+    cache_mode: "disk"
+    source_type: "local"
+    params:
+      model_path: "~/models/basalt/gemma4-26b.basalt"
+      alias: "gemma4-26b"
+      max_context: 32768
+      kv: "int8"
+      ple_io: "direct"
+      vram_reserve_mib: 512
+
+  # Always-warm CPU/RAM persistent tier (never evicted by heavy GPU swaps)
   qwen3-vl-embedding-2b:
     enabled: true
     profile: "embeddings"
     engine: "llama-server"
-    group: "light"
-    cache_mode: "disk"
+    group: "persistent"
+    cache_mode: "ram"
     source:
       repo: "mradermacher/Qwen3-VL-Embedding-2B-GGUF"
       files:
@@ -97,10 +89,45 @@ models:
       context_window: 8192
       batch_size: 8192
       ubatch_size: 8192
-      gpu_layers: 99
-      flash_attention: true
+      gpu_layers: 0
       embeddings: true
       pooling: "last"
+
+  qwen3-reranker-4b:
+    enabled: true
+    profile: "reranker"
+    engine: "llama-server"
+    group: "persistent"
+    cache_mode: "ram"
+    source:
+      repo: "Voodisss/Qwen3-Reranker-4B-GGUF-llama_cpp"
+      files: ["Qwen3-Reranker-4B.Q8_0.gguf"]
+      subdir: "reranker/Qwen3-Reranker-4B-GGUF-llama_cpp"
+    params:
+      model_file: "Qwen3-Reranker-4B.Q8_0.gguf"
+      context_window: 8192
+      gpu_layers: 0
+      reranking: true
+
+  faster-whisper-large-v3-turbo:
+    enabled: true
+    profile: "stt"
+    engine: "faster-whisper"
+    group: "persistent"
+    cache_mode: "disk"
+    source:
+      repo: "mobiuslabsgmbh/faster-whisper-large-v3-turbo"
+      files:
+        - "model.bin"
+        - "config.json"
+        - "preprocessor_config.json"
+        - "tokenizer.json"
+        - "vocabulary.json"
+      subdir: "stt/faster-whisper-large-v3-turbo"
+    params:
+      model_size: "large-v3-turbo"
+      device: "cpu"
+      compute_type: "int8"
 
   qwen3-tts:
     enabled: true
@@ -121,27 +148,12 @@ models:
       voices_dir: "~/models/tts/voices"
       default_lang: "english"
 
-  qwen3-reranker-4b:
-    enabled: true
-    profile: "reranker"
-    engine: "llama-server"
-    group: "light"
-    cache_mode: "ram"
-    source:
-      repo: "Voodisss/Qwen3-Reranker-4B-GGUF-llama_cpp"
-      files: ["Qwen3-Reranker-4B.Q8_0.gguf"]
-      subdir: "reranker/Qwen3-Reranker-4B-GGUF-llama_cpp"
-    params:
-      model_file: "Qwen3-Reranker-4B.Q8_0.gguf"
-      context_window: 8192
-      gpu_layers: 0
-      reranking: true
-
+  # Placed in heavy because qev launches a GPU llama-server (32k ctx + mmproj)
   onejev-9b:
     enabled: true
     profile: "decision"
     engine: "qev"
-    group: "light"
+    group: "heavy"
     cache_mode: "disk"
     source:
       repo: "mradermacher/OneJev-9B-GGUF"
@@ -181,6 +193,7 @@ models:
     engine: "sd-server"
     group: "heavy"
     cache_mode: "disk"
+    source_type: "local"
     check_endpoint: "/sdapi/v1/loras"
     params:
       diffusion_model: "image/sd-krea/moodyKrea2Mix_v3-Global-FP8.safetensors"
@@ -194,75 +207,6 @@ models:
       cfg_scale: 4.0
       flow_shift: 3.0
       sampling_method: "euler"
-
-  # Optional Blackwell-optimized basalt models (local weights; disabled by default)
-  muse-glimmer-30b-unbound:
-    enabled: false
-    profile: "llm"
-    engine: "basalt"
-    group: "heavy"
-    cache_mode: "disk"
-    source_type: "local"
-    params:
-      model_path: "~/models/basalt/muse-glimmer-30b-unbound.basalt"
-      alias: "muse-glimmer-30b-unbound"
-      max_context: 32768
-      kv: "int8"
-      ple_io: "direct"
-      vram_reserve_mib: 512
-
-  qwen4-35b-abliterated:
-    enabled: false
-    profile: "llm"
-    engine: "basalt"
-    group: "heavy"
-    cache_mode: "disk"
-    source_type: "local"
-    params:
-      model_path: "~/models/basalt/qwen4-35b-abliterated.basalt"
-      alias: "qwen4-35b-abliterated"
-      max_context: 32768
-      kv: "int8"
-      ple_io: "direct"
-      vram_reserve_mib: 512
-
-  gemma4-26b-heretic:
-    enabled: false
-    profile: "llm"
-    engine: "basalt"
-    group: "heavy"
-    cache_mode: "disk"
-    source_type: "local"
-    params:
-      model_path: "~/models/basalt/gemma4-26b-heretic.basalt"
-      alias: "gemma4-26b-heretic"
-      max_context: 32768
-      kv: "int8"
-      ple_io: "direct"
-      vram_reserve_mib: 512
-
-  faster-whisper-large-v3-turbo:
-    enabled: true
-    profile: "stt"
-    engine: "faster-whisper"
-    group: "light"
-    cache_mode: "disk"
-    # light group: co-resides with other light models; heavy requests evict it.
-    # Caveat on 16GB VRAM hosts: loading fp16 whisper on top of a resident
-    # 27B (~13-14GB) may OOM — llama-swap does not evict heavy for light loads.
-    source:
-      repo: "mobiuslabsgmbh/faster-whisper-large-v3-turbo"
-      files:
-        - "model.bin"
-        - "config.json"
-        - "preprocessor_config.json"
-        - "tokenizer.json"
-        - "vocabulary.json"
-      subdir: "stt/faster-whisper-large-v3-turbo"
-    params:
-      model_size: "large-v3-turbo"
-      device: "auto"
-      compute_type: "float16"
 
   # Optional ComfyUI backend for audio, image, and video workflows (disabled by default)
   # See configs/engines/comfyui.md for setup and /upstream/comfyui/ usage.
@@ -278,9 +222,8 @@ models:
       cmd: "{bin_dir}/comfyui --listen 127.0.0.1 --port {port}"
 
 defaults:
-  chat_model: "qwen3.8-27b"
-  vision_model: "qwen3.8-27b-vision"
-  light_chat_model: "kev-9b-v2"
+  chat_model: "muse-glimmer-30b"
+  vision_model: "muse-glimmer-30b"
   embedding_model: "qwen3-vl-embedding-2b"
   tts_model: "qwen3-tts"
   image_model: "flux"
