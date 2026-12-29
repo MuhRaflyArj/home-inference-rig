@@ -10,12 +10,8 @@
 
 from __future__ import annotations
 
-import base64
-import io
 import sys
 import urllib.error
-
-from PIL import Image
 
 from check_common import (
     SkipCheck,
@@ -26,6 +22,8 @@ from check_common import (
     check_group_swap,
     check_loopback_binding,
     check_models_list,
+    check_rerank,
+    check_systemone,
     check_tool_calling,
     check_unauth,
     enabled_default,
@@ -34,16 +32,11 @@ from check_common import (
     load_api_key,
     load_config,
     log_resources,
+    make_mock_image,
     print_summary,
     resolve_target,
     run_check,
 )
-
-def make_mock_image(size: tuple[int, int]=(16,16), rgb: tuple[int, int, int]=(220, 30, 30)) -> str:
-    buf = io.BytesIO()
-    Image.new("RGB", size, rgb).save(buf, format="PNG")
-    return base64.b64encode(buf.getvalue()).decode("ascii")
-
 
 def check_vision(base_url: str, api_key: str, timeout: float, model: str | None) -> str:
     if not model:
@@ -240,6 +233,8 @@ def main():
     chat_model = enabled_default(cfg, "chat_model")
     light_model = enabled_default(cfg, "light_chat_model")
     vision_model = enabled_default(cfg, "vision_model")
+    reranker_model = enabled_default(cfg, "reranker_model")
+    decision_model = enabled_default(cfg, "decision_model")
 
     if not any((chat_model, light_model, vision_model)):
         raise SystemExit("[check] ERROR: no enabled LLM defaults (chat_model, light_chat_model, vision_model) in settings.yaml")
@@ -262,7 +257,7 @@ def main():
         base_url,
         api_key,
         short_timeout,
-        [m for m in (chat_model, light_model, vision_model) if m],
+        [m for m in (chat_model, light_model, vision_model, reranker_model, decision_model) if m],
     )
 
     chat_ok = run_chat_check(results, base_url, api_key, timeout, chat_model)
@@ -273,6 +268,8 @@ def main():
         run_running_check(results, base_url, api_key, short_timeout, chat_model)
 
     light_loaded = run_light_chat_check(results, base_url, api_key, timeout, light_model)
+    run_check(results, "rerank", lambda: check_rerank(base_url, api_key, timeout, reranker_model))
+    run_check(results, "decision", lambda: check_systemone(base_url, api_key, timeout, decision_model, with_image=False))
     run_coexistence_check(
         results,
         base_url,

@@ -122,6 +122,9 @@ def build_llama_cmd(cfg: dict, model: dict, use_ram: bool, base_dir: str) -> str
     if p.get("pooling"):
         cmd.append(f"--pooling {shlex.quote(str(p['pooling']))}")
 
+    if p.get("reranking"):
+        cmd.append("--reranking")
+
     return " ".join(cmd)
 
 def _extra_args(raw: object) -> list[str]:
@@ -187,6 +190,31 @@ def build_sd_cmd(cfg: dict, model: dict, use_ram: bool, base_dir: str) -> str:
     cmd.extend(_extra_args(p.get("extra_args")))
     return " ".join(cmd)
 
+def build_qev_cmd(cfg: dict, name: str, model: dict, base_dir: str) -> str:
+    p = model.get("params", {})
+    model_dir = f"{base_dir}/{model['source']['subdir'].strip('/')}"
+    model_path = f"{model_dir}/{p['model_file']}"
+
+    cmd = [
+        quote_path(f"{runtime_path(cfg['server']['bin_dir'])}/qev"),
+        "serve",
+        f"--name {shlex.quote(name)}",
+        f"--gguf {quote_path(model_path)}",
+        f"--llama-server {quote_path(runtime_path(cfg['server']['bin_dir']) + '/llama-server')}",
+        "--host 127.0.0.1",
+        "--port ${PORT}",
+    ]
+
+    if p.get("mmproj_file"):
+        mmproj_path = f"{model_dir}/{p['mmproj_file']}"
+        cmd.append(f"--mmproj {quote_path(mmproj_path)}")
+
+    if "context_window" in p:
+        cmd.append(f"--max-branch-tokens {p['context_window']}")
+
+    return " ".join(cmd)
+
+
 def build_model_entry(cfg: dict, name: str, model: dict, ttl: int) -> dict:
     use_ram = model.get("cache_mode", "disk") == "ram" and platform.system() != "Darwin"
     base_dir = runtime_path(cfg["server"]["ram_cache_dir"] if use_ram else cfg["server"]["models_dir"])
@@ -200,6 +228,18 @@ def build_model_entry(cfg: dict, name: str, model: dict, ttl: int) -> dict:
             "cmd": build_sd_cmd(cfg, model, use_ram, base_dir),
             "ttl": ttl,
             "checkEndpoint": str(model.get("check_endpoint", "/v1/models")),
+        }
+
+    if engine == "qev":
+        qev_bin = Path(cfg["server"]["bin_dir"]).expanduser() / "qev"
+        if not os.access(qev_bin, os.X_OK):
+            raise SystemExit(
+                '[gateway] ERROR: qev not found in bin_dir; run: uv tool install "qev @ git+https://github.com/OmniJev/OneJev.git"'
+            )
+        return {
+            "cmd": build_qev_cmd(cfg, name, model, base_dir),
+            "ttl": ttl,
+            "checkEndpoint": "/health",
         }
 
     raise SystemExit(f"[gateway] ERROR: unsupported engine '{engine}' for {name}")
