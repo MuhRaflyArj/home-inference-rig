@@ -139,6 +139,27 @@ models:
       vae: "image/flux3-klein/split_files/vae/flux2-vae.safetensors"
       diffusion_fa: true
 
+  # Optional local sd-server checkpoint (disabled by default)
+  sd-krea:
+    enabled: false
+    profile: "image"
+    engine: "sd-server"
+    group: "heavy"
+    cache_mode: "disk"
+    check_endpoint: "/sdapi/v1/loras"
+    params:
+      diffusion_model: "image/sd-krea/moodyKrea2Mix_v3-Global-FP8.safetensors"
+      llm: "image/sd-krea/Qwen3-VL-4B-Instruct-Q4_K_M.gguf"
+      vae: "image/sd-krea/wan_2.1_vae.safetensors"
+      lora_model_dir: "~/models/image/loras"
+      offload_to_cpu: true
+      flash_attn: "diffusion"
+      vae_tiling: true
+      steps: 20
+      cfg_scale: 4.0
+      flow_shift: 3.0
+      sampling_method: "euler"
+
 defaults:
   chat_model: "qwen3.8-27b"
   vision_model: "qwen3.8-27b-vision"

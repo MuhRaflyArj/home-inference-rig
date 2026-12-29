@@ -124,6 +124,13 @@ def build_llama_cmd(cfg: dict, model: dict, use_ram: bool, base_dir: str) -> str
 
     return " ".join(cmd)
 
+def _extra_args(raw: object) -> list[str]:
+    if not raw:
+        return []
+    if isinstance(raw, list):
+        return [shlex.quote(str(arg)) for arg in raw]
+    return [shlex.quote(arg) for arg in shlex.split(str(raw))]
+
 def build_sd_cmd(cfg: dict, model: dict, use_ram: bool, base_dir: str) -> str:
     p = model.get("params", {})
 
@@ -138,12 +145,46 @@ def build_sd_cmd(cfg: dict, model: dict, use_ram: bool, base_dir: str) -> str:
             weight_path = f"{base_dir}/{str(p[key]).lstrip('/')}"
             cmd.append(f"{flag} {quote_path(weight_path)}")
 
+    if p.get("lora_model_dir"):
+        raw_lora = str(p["lora_model_dir"])
+        lora_dir = runtime_path(raw_lora) if raw_lora.startswith(("~", "/")) else f"{base_dir}/{raw_lora.lstrip('/')}"
+        cmd.append(f"--lora-model-dir {quote_path(lora_dir)}")
+
     if use_ram:
         cmd.append("--mmap")
 
-    if p.get("diffusion_fa"):
+    if p.get("offload_to_cpu"):
+        cmd.append("--offload-to-cpu")
+
+    if p.get("eager_load"):
+        cmd.append("--eager-load")
+
+    if "flash_attn" in p and p["flash_attn"] is not None:
+        fa = p["flash_attn"]
+        if fa is True or fa == "on":
+            cmd.append("--flash-attn on")
+        elif fa == "diffusion":
+            cmd.append("--flash-attn off,diffusion=on")
+        elif fa is False or fa == "off":
+            cmd.append("--flash-attn off")
+        else:
+            raise SystemExit(f"[gateway] ERROR: unsupported flash_attn value '{fa}' (expected on|diffusion|off)")
+    elif p.get("diffusion_fa"):
         cmd.append("--flash-attn off,diffusion=on")
 
+    if p.get("vae_tiling"):
+        cmd.append("--vae-tiling")
+
+    for key, flag in (
+        ("steps", "--steps"),
+        ("cfg_scale", "--cfg-scale"),
+        ("flow_shift", "--flow-shift"),
+        ("sampling_method", "--sampling-method"),
+    ):
+        if key in p and p[key] is not None and p[key] != "":
+            cmd.append(f"{flag} {shlex.quote(str(p[key]))}")
+
+    cmd.extend(_extra_args(p.get("extra_args")))
     return " ".join(cmd)
 
 def build_model_entry(cfg: dict, name: str, model: dict, ttl: int) -> dict:
@@ -158,7 +199,7 @@ def build_model_entry(cfg: dict, name: str, model: dict, ttl: int) -> dict:
         return {
             "cmd": build_sd_cmd(cfg, model, use_ram, base_dir),
             "ttl": ttl,
-            "checkEndpoint": "/v1/models",
+            "checkEndpoint": str(model.get("check_endpoint", "/v1/models")),
         }
 
     raise SystemExit(f"[gateway] ERROR: unsupported engine '{engine}' for {name}")
