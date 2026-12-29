@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import argparse
+import base64
+import io
 import ipaddress
 import json
 import platform
@@ -9,6 +11,7 @@ import subprocess
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 
@@ -236,6 +239,160 @@ def check_embeddings(base_url: str, api_key: str, timeout: float, model: str | N
     return f"{model} -> {len(embedding)} dims"
 
 
+def make_mock_image(size: tuple[int, int] = (16, 16), rgb: tuple[int, int, int] = (220, 30, 30)) -> str:
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", size, rgb).save(buf, format="PNG")
+    return base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def check_rerank(base_url: str, api_key: str, timeout: float, model: str | None) -> str:
+    if not model:
+        raise SkipCheck("defaults.reranker_model is missing or disabled in settings.yaml")
+
+    status, body = http_request(
+        "POST",
+        f"{base_url}/v1/rerank",
+        timeout=timeout,
+        api_key=api_key,
+        payload={
+            "model": model,
+            "query": "What is the capital of France?",
+            "documents": [
+                "Paris is the capital of France.",
+                "The capital of France is Paris.",
+                "Bananas are a yellow fruit.",
+            ],
+        },
+    )
+    if status != 200:
+        raise RuntimeError(f"/v1/rerank returned HTTP {status}: {body[:160]}")
+
+    results = json.loads(body)["results"]
+    scores = {r["index"]: r["relevance_score"] for r in results}
+    if not scores or max(scores.values()) <= 0:
+        raise RuntimeError(f"all relevance scores are zero: {scores}")
+    top_idx = max(scores, key=scores.__getitem__)
+    if top_idx not in (0, 1):
+        raise RuntimeError(f"reranker ranked a non-capital document first: {scores}")
+
+    return f"{model} -> top doc {top_idx} (score {scores[top_idx]:.4f})"
+
+
+def check_systemone(
+    base_url: str,
+    api_key: str,
+    timeout: float,
+    model: str | None,
+    *,
+    with_image: bool = True,
+) -> str:
+    if not model:
+        raise SkipCheck("defaults.decision_model is missing or disabled in settings.yaml")
+
+    if with_image:
+        payload = {
+            "model": model,
+            "state": {"screen": "A test image: <image:1>"},
+            "questions": {"red": {"type": "noul", "instructions": "Is the image solid red?"}},
+            "media": [{"type": "image", "data": make_mock_image()}],
+        }
+        qid = "red"
+    else:
+        payload = {
+            "model": model,
+            "state": {"screen": "Paid-in-full confirmation.", "total": "$1,284.50"},
+            "questions": {"paid": {"type": "noul", "instructions": "Has this invoice been paid?"}},
+        }
+        qid = "paid"
+
+    status, body = http_request(
+        "POST",
+        f"{base_url}/v1/systemone",
+        timeout=timeout,
+        api_key=api_key,
+        payload=payload,
+    )
+    if status != 200:
+        raise RuntimeError(f"/v1/systemone returned HTTP {status}: {body[:160]}")
+
+    answer = json.loads(body)["answers"][qid]
+    noul = answer["noul"]
+    if not (0.0 <= noul <= 1.0):
+        raise RuntimeError(f"noul probability out of range: {answer}")
+    if with_image and noul <= 0.5:
+        raise RuntimeError(f"{model} did not identify the solid red test image: noul={noul:.3f}")
+
+    return f"{model} -> noul={noul:.3f}"
+
+
+def check_stt(
+    base_url: str,
+    api_key: str,
+    timeout: float,
+    model: str | None,
+    audio_path: Path | None,
+) -> str:
+    if not model:
+        raise SkipCheck("defaults.stt_model is missing or disabled in settings.yaml")
+    if not audio_path or not audio_path.is_file():
+        raise SkipCheck("no WAV audio sample available for STT check")
+
+    boundary = f"----stt-check-{uuid.uuid4().hex}"
+    fields = {
+        "model": model,
+        "response_format": "verbose_json",
+        "timestamp_granularities[]": "word",
+        "vad_filter": "true",
+    }
+    body = bytearray()
+    for key, value in fields.items():
+        body += f"--{boundary}\r\n".encode()
+        body += f'Content-Disposition: form-data; name="{key}"\r\n\r\n'.encode()
+        body += f"{value}\r\n".encode()
+    body += f"--{boundary}\r\n".encode()
+    body += f'Content-Disposition: form-data; name="file"; filename="{audio_path.name}"\r\n'.encode()
+    body += b"Content-Type: audio/wav\r\n\r\n"
+    body += audio_path.read_bytes()
+    body += f"\r\n--{boundary}--\r\n".encode()
+
+    req = urllib.request.Request(
+        f"{base_url}/v1/audio/transcriptions",
+        data=bytes(body),
+        headers={
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "Accept": "application/json",
+            "Authorization": f"Bearer {api_key}",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            status, raw = resp.status, resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as err:
+        status, raw = err.code, err.read().decode("utf-8", errors="replace")
+
+    if status != 200:
+        raise RuntimeError(f"/v1/audio/transcriptions returned HTTP {status}: {raw[:160]}")
+
+    data = json.loads(raw)
+    text = str(data.get("text") or "").strip()
+    duration = float(data.get("duration") or 0)
+    segments = data.get("segments") or []
+    words = data.get("words") or []
+    if not text or duration <= 0 or not segments or not words:
+        raise RuntimeError(
+            f"verbose_json incomplete (text={bool(text)}, duration={duration}, segments={len(segments)}, words={len(words)})"
+        )
+    if any(w["start"] < 0 or w["end"] < w["start"] for w in words) or any(
+        b["start"] < a["start"] for a, b in zip(words, words[1:])
+    ):
+        raise RuntimeError("word timestamps are non-monotonic or invalid")
+
+    return f"{model} -> {duration:.2f}s, {len(segments)} segments, {len(words)} words: {text[:60]!r}"
+
+
 def check_tool_calling(
     base_url: str,
     api_key: str,
@@ -382,19 +539,33 @@ def check_group_swap(
     exclusive = group.get("exclusive", True)
 
     expected_evicted = []
+    expected_retained = []
     for model in prior_loaded:
-        same_group = models_cfg[model]["group"] == group_name
+        prior_group = models_cfg[model]["group"]
+        if groups_cfg.get(prior_group, {}).get("persistent", False):
+            expected_retained.append(model)
+            continue
+        same_group = prior_group == group_name
         if (same_group and swaps) or (not same_group and exclusive):
             expected_evicted.append(model)
 
-    if not expected_evicted:
+    if not expected_evicted and not expected_retained:
         raise SkipCheck(f"group '{group_name}' does not swap/evict prior models")
 
     running = fetch_running(base_url, api_key, timeout)
     still_present = [m for m in expected_evicted if m in running]
-    if active_model not in running or still_present:
-        raise RuntimeError(f"expected {active_model} (evicting {expected_evicted}), got /running={sorted(running)}")
-    return f"{active_model} active; evicted {', '.join(expected_evicted)} (/running={sorted(running)})"
+    missing_persistent = [m for m in expected_retained if m not in running]
+    if active_model not in running or still_present or missing_persistent:
+        raise RuntimeError(
+            f"expected {active_model} (evicting {expected_evicted}, retaining {expected_retained}), "
+            f"got /running={sorted(running)}"
+        )
+    parts = [f"{active_model} active"]
+    if expected_evicted:
+        parts.append(f"evicted {', '.join(expected_evicted)}")
+    if expected_retained:
+        parts.append(f"retained persistent {', '.join(expected_retained)}")
+    return f"{'; '.join(parts)} (/running={sorted(running)})"
 
 
 def log_resources(cfg: dict) -> None:

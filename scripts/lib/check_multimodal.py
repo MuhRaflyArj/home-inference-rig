@@ -24,6 +24,7 @@ from pathlib import Path
 from PIL import Image
 
 from check_common import (
+    REPO_ROOT,
     SkipCheck,
     base_arg_parser,
     check_chat,
@@ -31,6 +32,9 @@ from check_common import (
     check_embeddings,
     check_group_swap,
     check_models_list,
+    check_rerank,
+    check_stt,
+    check_systemone,
     enabled_default,
     http_request,
     load_api_key,
@@ -42,6 +46,7 @@ from check_common import (
 )
 
 EXPECTED_IMAGE_SIZE = (512, 512)
+STT_FIXTURE = REPO_ROOT / "scripts" / "checks" / "fixtures" / "stt_sample_en.wav"
 
 
 def parse_args() -> argparse.Namespace:
@@ -174,6 +179,31 @@ def check_image_gen(
     return f"{model} -> PNG {w}x{h} ({len(img_bytes)} bytes)"
 
 
+def probe_model(
+    base_url: str,
+    api_key: str,
+    timeout: float,
+    model_id: str,
+    model_cfg: dict,
+    artifacts_dir: Path,
+    audio_path: Path | None,
+) -> str:
+    profile = model_cfg.get("profile")
+    if profile == "embeddings":
+        return check_embeddings(base_url, api_key, timeout, model_id)
+    if profile == "reranker":
+        return check_rerank(base_url, api_key, timeout, model_id)
+    if profile == "decision":
+        return check_systemone(base_url, api_key, timeout, model_id, with_image=bool(model_cfg.get("params", {}).get("mmproj_file")))
+    if profile == "tts":
+        return check_tts(base_url, api_key, timeout, model_id, artifacts_dir)
+    if profile == "stt":
+        return check_stt(base_url, api_key, timeout, model_id, audio_path)
+    if profile == "image":
+        return check_image_gen(base_url, api_key, timeout, model_id, artifacts_dir)
+    return check_chat(base_url, api_key, timeout, model_id, max_tokens=256)
+
+
 def main() -> None:
     args = parse_args()
     cfg = load_config()
@@ -186,15 +216,32 @@ def main() -> None:
     groups_cfg = cfg.get("groups", {})
 
     tts_model = enabled_default(cfg, "tts_model")
+    stt_model = enabled_default(cfg, "stt_model")
     image_model = enabled_default(cfg, "image_model")
     embedding_model = enabled_default(cfg, "embedding_model")
+    reranker_model = enabled_default(cfg, "reranker_model")
+    decision_model = enabled_default(cfg, "decision_model")
     light_model = enabled_default(cfg, "light_chat_model")
     chat_model = enabled_default(cfg, "chat_model")
 
-    if not any((tts_model, image_model, embedding_model)):
-        raise SystemExit(
-            "[check] ERROR: no enabled multimodal/embedding defaults (tts_model, image_model, embedding_model) in settings.yaml"
-        )
+    persistent_models = [
+        mid
+        for mid, m in models_cfg.items()
+        if m.get("enabled") and groups_cfg.get(m.get("group"), {}).get("persistent", False)
+    ]
+
+    all_defaults = (
+        tts_model,
+        stt_model,
+        image_model,
+        embedding_model,
+        reranker_model,
+        decision_model,
+        light_model,
+        chat_model,
+    )
+    if not any((*all_defaults, *persistent_models)):
+        raise SystemExit("[check] ERROR: no enabled default or persistent models found in settings.yaml")
 
     mode = "remote" if args.remote else "local"
     print(f"[check] Running multimodal verification ({mode}) against {base_url}")
@@ -207,21 +254,54 @@ def main() -> None:
     artifacts_dir = Path(tempfile.mkdtemp(prefix="multimodal-check-"))
     results: list[tuple[str, str, str]] = []
     try:
-        expected_models = [m for m in (tts_model, image_model, embedding_model, light_model, chat_model) if m]
+        expected_models = list(dict.fromkeys(m for m in (*all_defaults, *persistent_models) if m))
         run_check(results, "models-list", lambda: check_models_list(base_url, api_key, short_timeout, expected_models))
 
         tts_loaded = run_check(results, "tts", lambda: check_tts(base_url, api_key, timeout, tts_model, artifacts_dir))
+        tts_wav = artifacts_dir / "tts-check.wav"
+        stt_audio = tts_wav if tts_wav.is_file() else (STT_FIXTURE if STT_FIXTURE.is_file() else None)
+        stt_loaded = run_check(results, "stt", lambda: check_stt(base_url, api_key, timeout, stt_model, stt_audio))
+
         light_loaded = run_check(results, "light-chat", lambda: check_chat(base_url, api_key, timeout, light_model, max_tokens=256))
-        embedding_loaded = run_check(
+        embedding_loaded = run_check(results, "embeddings", lambda: check_embeddings(base_url, api_key, timeout, embedding_model))
+        reranker_loaded = run_check(results, "rerank", lambda: check_rerank(base_url, api_key, timeout, reranker_model))
+        decision_with_img = bool(decision_model and models_cfg.get(decision_model, {}).get("params", {}).get("mmproj_file"))
+        decision_loaded = run_check(
             results,
-            "embeddings",
-            lambda: check_embeddings(base_url, api_key, timeout, embedding_model),
+            "decision",
+            lambda: check_systemone(base_url, api_key, timeout, decision_model, with_image=decision_with_img),
         )
-        loaded_light = [
-            m
-            for m, ok in ((tts_model, tts_loaded), (light_model, light_loaded), (embedding_model, embedding_loaded))
-            if m and ok
+
+        loaded_map = [
+            (tts_model, tts_loaded),
+            (stt_model, stt_loaded),
+            (light_model, light_loaded),
+            (embedding_model, embedding_loaded),
+            (reranker_model, reranker_loaded),
+            (decision_model, decision_loaded),
         ]
+        loaded_non_heavy = list(
+            dict.fromkeys(
+                m
+                for m, ok in loaded_map
+                if m and ok and not groups_cfg.get(models_cfg[m]["group"], {}).get("exclusive", True)
+            )
+        )
+        loaded_persistent = [
+            m for m in loaded_non_heavy if groups_cfg.get(models_cfg[m]["group"], {}).get("persistent", False)
+        ]
+
+        # If a persistent model is enabled but wasn't covered by defaults, warm it before heavy swaps.
+        if not loaded_persistent and persistent_models:
+            probe_id = persistent_models[0]
+            if run_check(
+                results,
+                "persistent-pre",
+                lambda: probe_model(base_url, api_key, timeout, probe_id, models_cfg[probe_id], artifacts_dir, stt_audio),
+            ):
+                loaded_persistent.append(probe_id)
+                loaded_non_heavy.append(probe_id)
+
         run_check(
             results,
             "light-coresidency",
@@ -229,14 +309,14 @@ def main() -> None:
                 base_url,
                 api_key,
                 short_timeout,
-                loaded_light,
+                loaded_non_heavy,
                 models_cfg,
                 groups_cfg,
             ),
         )
 
         image_loaded = run_check(results, "image-gen", lambda: check_image_gen(base_url, api_key, timeout, image_model, artifacts_dir))
-        prior_light = [m for m in loaded_light if m != image_model]
+        prior_light = [m for m in loaded_non_heavy if m != image_model]
         run_check(
             results,
             "swap-light-to-heavy",
@@ -251,8 +331,21 @@ def main() -> None:
             ),
         )
 
+        if loaded_persistent:
+            pid = loaded_persistent[0]
+            run_check(
+                results,
+                "persistent-mid",
+                lambda: probe_model(base_url, api_key, short_timeout, pid, models_cfg[pid], artifacts_dir, stt_audio),
+            )
+
         chat_loaded = run_check(results, "chat", lambda: check_chat(base_url, api_key, timeout, chat_model))
-        prior_heavy = [image_model] if image_model and image_loaded and image_model != chat_model else []
+        prior_heavy_and_perm = list(
+            dict.fromkeys(
+                [m for m in ([image_model] if image_model and image_loaded and image_model != chat_model else [])]
+                + [m for m in loaded_persistent if m != chat_model]
+            )
+        )
         run_check(
             results,
             "swap-heavy-to-heavy",
@@ -261,11 +354,19 @@ def main() -> None:
                 api_key,
                 short_timeout,
                 chat_model if chat_loaded else None,
-                prior_heavy,
+                prior_heavy_and_perm,
                 models_cfg,
                 groups_cfg,
             ),
         )
+
+        if loaded_persistent:
+            pid = loaded_persistent[0]
+            run_check(
+                results,
+                "persistent-post",
+                lambda: probe_model(base_url, api_key, short_timeout, pid, models_cfg[pid], artifacts_dir, stt_audio),
+            )
     finally:
         if args.keep_artifacts:
             print(f"[check] Kept artifacts in {artifacts_dir}")
