@@ -40,7 +40,7 @@ from ram_cache import is_tmpfs_mounted
 GENERATED_CONFIG_PATH = REPO_ROOT / "configs" / "llama-swap" / "config.generated.yaml"
 SERVICE_UNIT = "llama-swap.service"
 LAUNCHD_LABEL = "com.home-inference-rig.llama-swap"
-BACKEND_PROCS = ("llama-server", "sd-server")
+BACKEND_PROCS = ("llama-server", "sd-server", "basalt", "qev")
 
 
 def check_config_files() -> str:
