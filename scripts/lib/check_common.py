@@ -382,19 +382,33 @@ def check_group_swap(
     exclusive = group.get("exclusive", True)
 
     expected_evicted = []
+    expected_retained = []
     for model in prior_loaded:
-        same_group = models_cfg[model]["group"] == group_name
+        prior_group = models_cfg[model]["group"]
+        if groups_cfg.get(prior_group, {}).get("persistent", False):
+            expected_retained.append(model)
+            continue
+        same_group = prior_group == group_name
         if (same_group and swaps) or (not same_group and exclusive):
             expected_evicted.append(model)
 
-    if not expected_evicted:
+    if not expected_evicted and not expected_retained:
         raise SkipCheck(f"group '{group_name}' does not swap/evict prior models")
 
     running = fetch_running(base_url, api_key, timeout)
     still_present = [m for m in expected_evicted if m in running]
-    if active_model not in running or still_present:
-        raise RuntimeError(f"expected {active_model} (evicting {expected_evicted}), got /running={sorted(running)}")
-    return f"{active_model} active; evicted {', '.join(expected_evicted)} (/running={sorted(running)})"
+    missing_persistent = [m for m in expected_retained if m not in running]
+    if active_model not in running or still_present or missing_persistent:
+        raise RuntimeError(
+            f"expected {active_model} (evicting {expected_evicted}, retaining {expected_retained}), "
+            f"got /running={sorted(running)}"
+        )
+    parts = [f"{active_model} active"]
+    if expected_evicted:
+        parts.append(f"evicted {', '.join(expected_evicted)}")
+    if expected_retained:
+        parts.append(f"retained persistent {', '.join(expected_retained)}")
+    return f"{'; '.join(parts)} (/running={sorted(running)})"
 
 
 def log_resources(cfg: dict) -> None:

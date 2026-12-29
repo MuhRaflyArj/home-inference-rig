@@ -50,7 +50,7 @@ It combines local LLM, vision, embeddings, image generation, and text-to-speech 
 
 - **`server`**: Loopback bind address (`gateway_listen`), client URL (`base_url`), binary directory (`bin_dir`), model storage path (`models_dir`), and Linux `tmpfs` target (`ram_cache_dir`).
 - **`gateway`**: Model startup timeout (`health_check_timeout`) and idle unload timeout (`model_ttl`).
-- **`groups`**: VRAM swapping policies (`heavy` uses `swap: true, exclusive: true`; `light` uses `swap: false, exclusive: false`).
+- **`groups`**: VRAM swapping policies (`heavy` uses `swap: true, exclusive: true`; `light` uses `swap: false, exclusive: false`; `persistent` uses `swap: false, exclusive: false, persistent: true` so lightweight CPU/RAM models stay warm and are never evicted by `heavy` swaps).
 - **`models`**: Enable/disable models (`enabled: true | false`), adjust context window / GPU layers / Jinja tool calling, or add your own GGUF entries.
 - **`defaults`**: Default model IDs used by verification checks and client integrations (`chat_model`, `vision_model`, `light_chat_model`, `embedding_model`, `tts_model`, `image_model`).
 
@@ -75,6 +75,14 @@ Services bind strictly to `127.0.0.1`. Choose one ingress method and update `ser
 - **SSH Tunnel:** Forward port `8080` from your client machine using [`configs/ingress/ssh-tunnel.example`](configs/ingress/ssh-tunnel.example) (`ssh -N -L 127.0.0.1:8080:127.0.0.1:8080 ...`).
 - **Reverse Proxy (Caddy / Nginx):** Terminate TLS and proxy `/` to `127.0.0.1:8080` (with `/ui` blocked by default) using [`configs/ingress/Caddyfile.example`](configs/ingress/Caddyfile.example) or [`configs/ingress/nginx.conf.example`](configs/ingress/nginx.conf.example).
 - **Tailscale Serve (optional):** Run `./scripts/ingress/tailscale.sh` to expose HTTPS over your tailnet and update `server.base_url` automatically. Restrict access with [`configs/ingress/tailscale-acl.example.json`](configs/ingress/tailscale-acl.example.json).
+
+### Docker Compose Apps on the Same Host
+
+Keep `llama-swap` strictly bound to `127.0.0.1:8080` (never `0.0.0.0`) when connecting local Docker Compose apps (`Dify`, `Khoj`, `Paperclip`, `Hermes`):
+
+- **Recommended — Tailscale Serve HTTPS:** Run `./scripts/ingress/tailscale.sh` and point each container's OpenAI base URL to `https://<host>.<tailnet>.ts.net/v1` with `SERVER_API_KEY`.
+- **Host networking (Linux):** Set `network_mode: host` on the service container that needs gateway access and target `http://127.0.0.1:8080/v1` directly.
+- **Reverse proxy on a loopback-scoped bridge:** Terminate TLS on Caddy/Nginx listening on the Docker bridge IP (never `0.0.0.0`) and proxy to `http://127.0.0.1:8080`.
 
 ## Client Setup & Verification
 
