@@ -54,6 +54,7 @@ main() {
 
   install_llama_swap
   install_uv
+  install_qev
 
   log "macOS setup complete. Run $SCRIPTS_DIR/checks/host.sh to verify."
 }

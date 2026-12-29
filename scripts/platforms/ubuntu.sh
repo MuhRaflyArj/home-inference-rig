@@ -102,6 +102,7 @@ main() {
 
   install_llama_swap
   install_uv
+  install_qev
 
   log "Ubuntu setup complete. Run $SCRIPTS_DIR/checks/host.sh to verify."
 }
