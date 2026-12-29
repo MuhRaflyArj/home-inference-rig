@@ -3,6 +3,7 @@
 # requires-python = ">=3.10"
 # dependencies = [
 #   "faster-whisper>=1.1,<2",
+#   "av>=11,<19",
 #   "ctranslate2>=4.5,<5",
 #   "onnxruntime>=1.18",
 #   "fastapi>=0.110",
