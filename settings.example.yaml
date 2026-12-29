@@ -121,6 +121,37 @@ models:
       voices_dir: "~/models/tts/voices"
       default_lang: "english"
 
+  qwen3-reranker-4b:
+    enabled: true
+    profile: "reranker"
+    engine: "llama-server"
+    group: "light"
+    cache_mode: "ram"
+    source:
+      repo: "Voodisss/Qwen3-Reranker-4B-GGUF-llama_cpp"
+      files: ["Qwen3-Reranker-4B.Q8_0.gguf"]
+      subdir: "reranker/Qwen3-Reranker-4B-GGUF-llama_cpp"
+    params:
+      model_file: "Qwen3-Reranker-4B.Q8_0.gguf"
+      context_window: 8192
+      gpu_layers: 0
+      reranking: true
+
+  onejev-9b:
+    enabled: true
+    profile: "decision"
+    engine: "qev"
+    group: "light"
+    cache_mode: "disk"
+    source:
+      repo: "mradermacher/OneJev-9B-GGUF"
+      files: ["OneJev-9B.Q4_K_M.gguf", "OneJev-9B.mmproj-Q8_0.gguf"]
+      subdir: "llm/OneJev-9B-GGUF"
+    params:
+      model_file: "OneJev-9B.Q4_K_M.gguf"
+      mmproj_file: "OneJev-9B.mmproj-Q8_0.gguf"
+      context_window: 32768
+
   flux:
     enabled: true
     profile: "image"
@@ -171,3 +202,5 @@ defaults:
   embedding_model: "qwen3-vl-embedding-2b"
   tts_model: "qwen3-tts"
   image_model: "flux"
+  reranker_model: "qwen3-reranker-4b"
+  decision_model: "onejev-9b"
