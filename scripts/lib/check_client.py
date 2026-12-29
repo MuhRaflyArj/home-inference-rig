@@ -26,7 +26,7 @@ from check_common import (
     run_check,
 )
 
-NON_CHAT_TOKENS = ("embed", "tts", "flux", "image", "whisper")
+NON_CHAT_TOKENS = ("embed", "tts", "flux", "image", "whisper", "rerank", "onejev", "krea")
 
 
 def parse_args() -> argparse.Namespace:
