@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import platform
+import re
 import shutil
 import stat
 import subprocess
@@ -127,6 +128,22 @@ def is_strict_loopback_addr(addr: str) -> bool:
     return bool(sep and ip == "127.0.0.1" and port.isascii() and port.isdigit() and 1 <= int(port) <= 65535)
 
 
+def _is_whisper_pid(pid: str) -> bool:
+    if not pid.isdigit():
+        return False
+    system = platform.system()
+    if system == "Linux":
+        try:
+            cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().decode("utf-8", errors="ignore")
+        except OSError:
+            return False
+        return "whisper_server.py" in cmdline
+    if system == "Darwin":
+        res = subprocess.run(["ps", "-p", pid, "-o", "args="], capture_output=True, text=True)
+        return res.returncode == 0 and "whisper_server.py" in res.stdout
+    return False
+
+
 def check_backend_bindings() -> str:
     system = platform.system()
     if system == "Linux":
@@ -134,19 +151,22 @@ def check_backend_bindings() -> str:
         if res.returncode != 0:
             raise RuntimeError((res.stderr or res.stdout).strip() or "ss -ltnpH failed")
 
-        addrs = [
-            parts[3]
-            for line in res.stdout.splitlines()
-            if any(f'"{proc}"' in line for proc in BACKEND_PROCS) and len(parts := line.split()) > 3
-        ]
+        addrs = []
+        for line in res.stdout.splitlines():
+            parts = line.split()
+            if len(parts) <= 3:
+                continue
+            matched = any(f'"{proc}"' in line for proc in BACKEND_PROCS)
+            if not matched:
+                matched = any(_is_whisper_pid(pid) for pid in re.findall(r"pid=(\d+)", line))
+            if matched:
+                addrs.append(parts[3])
     elif system == "Darwin":
         cmd = ["lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-a"]
         for proc in BACKEND_PROCS:
             cmd.extend(["-c", proc])
         res = subprocess.run(cmd, capture_output=True, text=True)
-        if res.returncode == 1 and not res.stdout.strip() and not res.stderr.strip():
-            return "no backend listeners running"
-        if res.returncode != 0:
+        if res.returncode != 0 and not (res.returncode == 1 and not res.stdout.strip() and not res.stderr.strip()):
             raise RuntimeError((res.stderr or res.stdout).strip() or "lsof failed")
 
         addrs = [
@@ -154,6 +174,12 @@ def check_backend_bindings() -> str:
             for line in res.stdout.splitlines()[1:]
             if len(parts := line.split()) > 8
         ]
+        py_res = subprocess.run(["lsof", "-nP", "-iTCP", "-sTCP:LISTEN"], capture_output=True, text=True)
+        if py_res.returncode == 0:
+            for line in py_res.stdout.splitlines()[1:]:
+                parts = line.split()
+                if len(parts) > 8 and _is_whisper_pid(parts[1]) and parts[8] not in addrs:
+                    addrs.append(parts[8])
     else:
         raise RuntimeError(f"unsupported OS: {system}")
 

@@ -29,11 +29,14 @@ if not isinstance(models_dir, str) or not models_dir.strip():
     raise SystemExit("[check] ERROR: server.models_dir is missing or empty in settings.yaml")
 print(Path(bin_dir).expanduser().resolve())
 print(Path(models_dir).expanduser().resolve())
+uses_basalt = any(m.get("enabled") and m.get("engine") == "basalt" for m in (cfg.get("models") or {}).values())
+print("true" if uses_basalt else "false")
 PY
 )" || die "Failed to resolve server.bin_dir and server.models_dir from $SETTINGS_FILE"
 
-bin_dir="${host_paths%%$'\n'*}"
-models_dir="${host_paths#*$'\n'}"
+bin_dir="$(printf '%s\n' "$host_paths" | sed -n '1p')"
+models_dir="$(printf '%s\n' "$host_paths" | sed -n '2p')"
+uses_basalt="$(printf '%s\n' "$host_paths" | sed -n '3p')"
 export PATH="$bin_dir:$PATH"
 [[ -d /usr/local/cuda/bin ]] && export PATH="/usr/local/cuda/bin:$PATH"
 [[ -d /usr/local/cuda/lib64 ]] && export LD_LIBRARY_PATH="/usr/local/cuda/lib64:${LD_LIBRARY_PATH:-}"
@@ -48,6 +51,10 @@ llama-tts --help >/dev/null
 sd-server --help | sed -n '1,5p'
 llama-swap --version
 uv --version
+qev --help >/dev/null
+if [[ "$uses_basalt" == "true" ]]; then
+  basalt --version
+fi
 
 echo "=== Media ==="
 ffmpeg -version | sed -n '1p'
