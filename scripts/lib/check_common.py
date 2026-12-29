@@ -24,6 +24,10 @@ class SkipCheck(Exception):
     pass
 
 
+class WarnCheck(Exception):
+    pass
+
+
 def base_arg_parser(prog: str) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog=prog)
     parser.add_argument(
@@ -162,6 +166,42 @@ def fetch_models(base_url: str, api_key: str, timeout: float) -> list[str]:
     if status != 200:
         raise RuntimeError(f"HTTP {status}: {body[:160]}")
     return list(dict.fromkeys(str(m["id"]) for m in json.loads(body).get("data", []) if "id" in m))
+
+
+def check_loopback_binding(port: int) -> str:
+    system = platform.system()
+    if system == "Linux":
+        cmd, col, skip = ["ss", "-ltnH", f"sport = :{port}"], 3, 0
+    elif system == "Darwin":
+        cmd, col, skip = ["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN"], 8, 1
+    else:
+        raise RuntimeError(f"unsupported OS: {system}")
+
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    if res.returncode != 0:
+        raise RuntimeError((res.stderr or res.stdout).strip() or f"no listener on port {port}")
+
+    addrs = [
+        parts[col]
+        for line in res.stdout.splitlines()[skip:]
+        if len(parts := line.split()) > col
+    ]
+    if not addrs:
+        raise RuntimeError(f"no listener found on port {port}")
+
+    bad = [a for a in addrs if a != f"127.0.0.1:{port}"]
+    if bad:
+        raise RuntimeError(f"non-loopback bindings detected: {', '.join(bad)}")
+
+    return f"listening strictly on 127.0.0.1:{port}"
+
+
+def check_unauth(base_url: str, timeout: float, missing_status: int, missing_body: str) -> str:
+    invalid_status, _ = http_request("GET", f"{base_url}/v1/models", timeout=timeout, api_key="invalid-api-key")
+    if missing_status not in (401, 403) or invalid_status not in (401, 403):
+        raise RuntimeError(f"expected 401/403, got missing={missing_status} ({missing_body[:80]}), invalid={invalid_status}")
+
+    return f"missing={missing_status}, invalid={invalid_status}"
 
 
 def check_models_list(base_url: str, api_key: str, timeout: float, expected: list[str]) -> str:
@@ -403,6 +443,10 @@ def run_check(results: list[tuple[str, str, str]], name: str, fn: Callable[[], s
         results.append(("PASS", name, detail))
         print(f"[PASS] {name}: {detail}")
         return True
+    except WarnCheck as err:
+        results.append(("WARN", name, str(err)))
+        print(f"[WARN] {name}: {err}")
+        return True
     except SkipCheck as err:
         results.append(("SKIP", name, str(err)))
         print(f"[WARN] {name}: {err}")
@@ -415,10 +459,14 @@ def run_check(results: list[tuple[str, str, str]], name: str, fn: Callable[[], s
 
 def print_summary(results: list[tuple[str, str, str]], mode: str) -> int:
     passed = sum(1 for s, _, _ in results if s == "PASS")
+    warned = sum(1 for s, _, _ in results if s == "WARN")
     failed = sum(1 for s, _, _ in results if s == "FAIL")
     skipped = sum(1 for s, _, _ in results if s == "SKIP")
     print(f"\n=== Summary ({mode}) ===")
     for status, name, detail in results:
         print(f"  {status:<4}  {name:<20} {detail}")
-    print(f"\nTotal: {passed} passed, {failed} failed, {skipped} skipped")
+    summary = f"\nTotal: {passed} passed, {failed} failed, {skipped} skipped"
+    if warned:
+        summary += f", {warned} warned"
+    print(summary)
     return failed

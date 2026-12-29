@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check executable bits on entrypoint scripts
+        run: |
+          for f in scripts/install/*.sh scripts/checks/*.sh scripts/ingress/*.sh; do
+            test -x "$f" || { echo "Missing +x on $f"; exit 1; }
+          done
+
+      - name: Run bash -n syntax check
+        run: |
+          for f in scripts/*/*.sh; do
+            bash -n "$f"
+          done
+
+      - name: Run shellcheck
+        run: shellcheck -x -P SCRIPTDIR scripts/*/*.sh
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Check Python syntax
+        run: python -m py_compile scripts/lib/*.py
+
+      - name: Validate settings.example.yaml
+        run: |
+          pip install --quiet pyyaml
+          python -c "import yaml, pathlib; yaml.safe_load(pathlib.Path('settings.example.yaml').read_text(encoding='utf-8'))"
+
+      - name: Guard against tracked secrets or generated config
+        run: |
+          bad="$(git ls-files .env settings.yaml configs/llama-swap/config.generated.yaml)"
+          if [ -n "$bad" ]; then
+            echo "Forbidden tracked files found:"
+            echo "$bad"
+            exit 1
+          fi

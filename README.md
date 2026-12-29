@@ -34,8 +34,10 @@ It combines local LLM, vision, embeddings, image generation, and text-to-speech 
    ./scripts/install/ram_cache.sh # Linux opt-in; no-op on macOS or when all models use disk
    ./scripts/install/services.sh
    ```
-4. Verify the gateway and multimodal endpoints:
+4. Verify the server health, gateway, and multimodal endpoints:
    ```bash
+   ./scripts/checks/healthcheck.sh         # Fast read-only post-reboot check (services, tmpfs, bindings, auth, /v1/models, GPU/RAM)
+   ./scripts/checks/healthcheck.sh --full  # Also chains host.sh, gateway.sh, and multimodal.sh
    ./scripts/checks/gateway.sh             # Local loopback, auth, chat/tools/vision, group swap, and GPU/RAM check
    ./scripts/checks/gateway.sh --remote    # Remote ingress auth, chat/tools/vision, and group swap check
    ./scripts/checks/multimodal.sh          # TTS, light chat, embeddings, co-residency, image generation, and swaps
