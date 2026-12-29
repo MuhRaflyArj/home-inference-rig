@@ -213,6 +213,7 @@ def main():
         name: {
             "swap": bool((g or {}).get("swap", True)),
             "exclusive": bool((g or {}).get("exclusive", True)),
+            "persistent": bool((g or {}).get("persistent", False)),
             "members": [],
         }
         for name, g in cfg.get("groups", {}).items()

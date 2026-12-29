@@ -16,6 +16,10 @@ groups:
   light:
     swap: false
     exclusive: false
+  persistent:
+    swap: false
+    exclusive: false
+    persistent: true
 
 models:
   qwen3.8-27b:
