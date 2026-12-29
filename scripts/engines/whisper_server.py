@@ -17,10 +17,12 @@ import argparse
 import os
 import sys
 import tempfile
+from pathlib import Path
 
 import ctranslate2
 import uvicorn
 from fastapi import FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, PlainTextResponse
 from faster_whisper import WhisperModel
 
@@ -74,20 +76,27 @@ def build_app(model: WhisperModel) -> FastAPI:
             temperature = 0.0
 
         tmp_path: str | None = None
+        language = str(form.get("language")) if form.get("language") else None
+        initial_prompt = str(form.get("prompt")) if form.get("prompt") else None
+        vad_filter = parse_bool(form.get("vad_filter"), default=True)
+        suffix = Path(getattr(upload, "filename", None) or "audio.wav").suffix or ".wav"
         try:
-            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+            with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
                 tmp.write(await upload.read())
                 tmp_path = tmp.name
 
-            segments, info = model.transcribe(
-                tmp_path,
-                language=str(form.get("language")) if form.get("language") else None,
-                prompt=str(form.get("prompt")) if form.get("prompt") else None,
-                temperature=temperature,
-                word_timestamps="word" in granularities,
-                vad_filter=parse_bool(form.get("vad_filter"), default=True),
-            )
-            segment_list = list(segments)
+            def _run_transcribe(path: str):
+                segments, info = model.transcribe(
+                    path,
+                    language=language,
+                    initial_prompt=initial_prompt,
+                    temperature=temperature,
+                    word_timestamps="word" in granularities,
+                    vad_filter=vad_filter,
+                )
+                return list(segments), info
+
+            segment_list, info = await run_in_threadpool(_run_transcribe, tmp_path)
             text = "".join(s.text for s in segment_list).strip()
         except Exception as exc:
             return JSONResponse({"error": str(exc)}, status_code=500)
@@ -101,7 +110,7 @@ def build_app(model: WhisperModel) -> FastAPI:
             return {"text": text}
 
         words = [
-            {"word": w["word"], "start": w["start"], "end": w["end"]}
+            {"word": w.word, "start": w.start, "end": w.end}
             for seg in segment_list
             for w in (seg.words or [])
         ]
@@ -142,7 +151,11 @@ def main() -> None:
     args = parser.parse_args()
 
     device = resolve_device(args.device)
-    model = load_model(args.model_dir, args.model_size, device, args.compute_type)
+    compute_type = args.compute_type
+    if device == "cpu" and compute_type == "float16":
+        print("[whisper] WARN: float16 is unsupported on CPU; switching compute_type to int8", file=sys.stderr, flush=True)
+        compute_type = "int8"
+    model = load_model(args.model_dir, args.model_size, device, compute_type)
     print(f"[whisper] listening on {args.host}:{args.port}", file=sys.stderr, flush=True)
     uvicorn.run(build_app(model), host=args.host, port=args.port)
 

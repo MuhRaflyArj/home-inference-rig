@@ -114,12 +114,15 @@ def check_transcription(base_url: str, api_key: str, timeout: float, model: str,
 
 
 def check_response_formats(base_url: str, api_key: str, timeout: float, model: str, fixture: Path) -> str:
+    if not fixture.is_file():
+        raise RuntimeError(f"fixture missing: {fixture} (see scripts/checks/fixtures/README.md)")
+    audio = fixture.read_bytes()
     status, body = multipart_request(
         f"{base_url}/v1/audio/transcriptions",
         timeout,
         api_key,
         {"model": model, "response_format": "json"},
-        fixture.read_bytes(),
+        audio,
     )
     if status != 200 or not json.loads(body).get("text"):
         raise RuntimeError(f"json format failed: HTTP {status}: {body[:120]}")
@@ -129,24 +132,34 @@ def check_response_formats(base_url: str, api_key: str, timeout: float, model: s
         timeout,
         api_key,
         {"model": model, "response_format": "text"},
-        fixture.read_bytes(),
+        audio,
     )
     if status != 200 or not body.strip():
         raise RuntimeError(f"text format failed: HTTP {status}: {body[:120]}")
     return "json + text response formats OK"
 
 
-def check_unauth(base_url: str, timeout: float, fixture: Path) -> str:
-    status, _ = multipart_request(
+def check_unauth(base_url: str, timeout: float, model: str, fixture: Path) -> str:
+    audio = fixture.read_bytes() if fixture.is_file() else b"RIFF"
+    missing_status, _ = multipart_request(
         f"{base_url}/v1/audio/transcriptions",
         timeout,
         None,
-        {"model": "faster-whisper-large-v3-turbo", "response_format": "json"},
-        fixture.read_bytes(),
+        {"model": model, "response_format": "json"},
+        audio,
     )
-    if status not in (401, 403):
-        raise RuntimeError(f"expected 401/403 without API key, got {status}")
-    return f"missing key -> {status}"
+    invalid_status, _ = multipart_request(
+        f"{base_url}/v1/audio/transcriptions",
+        timeout,
+        "invalid-api-key",
+        {"model": model, "response_format": "json"},
+        audio,
+    )
+    if missing_status not in (401, 403) or invalid_status not in (401, 403):
+        raise RuntimeError(
+            f"expected 401/403 for unauth requests, got missing={missing_status}, invalid={invalid_status}"
+        )
+    return f"missing={missing_status}, invalid={invalid_status}"
 
 
 def check_ttl_config(cfg: dict, model: str) -> str:
@@ -175,7 +188,7 @@ def main() -> None:
     results: list[tuple[str, str, str]] = []
     run_check(results, "transcription-verbose", lambda: check_transcription(base_url, api_key, timeout, model, FIXTURE))
     run_check(results, "response-formats", lambda: check_response_formats(base_url, api_key, timeout, model, FIXTURE))
-    run_check(results, "unauth-rejected", lambda: check_unauth(base_url, short_timeout, FIXTURE))
+    run_check(results, "unauth-rejected", lambda: check_unauth(base_url, short_timeout, model, FIXTURE))
     run_check(results, "ttl-config", lambda: check_ttl_config(cfg, model))
 
     if not args.remote:
