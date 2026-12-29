@@ -2,16 +2,25 @@
 
 An open-source, portable multi-modal AI inference gateway for **Ubuntu (NVIDIA CUDA)** and **macOS (Apple Silicon / Metal)**.
 
-It combines local LLM, vision, embeddings, image generation, and text-to-speech behind a single, VRAM-aware orchestration layer—designed to run cleanly on a home GPU workstation or Apple Silicon machine and expose services safely over your preferred remote transport.
+It is the central local AI backend that hosts, orchestrates, and serves models and API requests for:
+
+- **Coding & agent CLIs** (OpenCode, Hermes)
+- **Self-hosted Docker apps** (Dify, Khoj, Paperclip)
+- **Obsidian & local RAG** (embeddings + reranking)
+- **Media & transcription workflows** (TTS, STT, image generation)
+- **Optional ComfyUI workflows** (audio, image, and video generation via `engine: "custom"`)
 
 ## What You Get
 
-- **Unified AI Inference Gateway (`llama-swap`):** A single OpenAI-compatible API endpoint (`127.0.0.1:8080`) that automatically loads, unloads, and swaps models on demand across:
-  - **Text & Vision LLMs** via `llama.cpp` (`llama-server`)
+- **Unified AI Inference Gateway (`llama-swap`):** A single API endpoint (`127.0.0.1:8080`) that automatically loads, unloads, and swaps models on demand across:
+  - **LLMs & Vision** via `basalt` (Blackwell-optimized primary LLMs) and `llama.cpp` (`llama-server`, portable CUDA/Metal fallback) — `/v1/chat/completions`
   - **Embeddings** (`qwen3-vl-embedding-2b`, `/v1/embeddings`) via `llama.cpp` (`llama-server`)
-  - **Image Generation** via `stable-diffusion.cpp` (`sd-server`)
-  - **Text-to-Speech (TTS)** via native `llama.cpp` (`llama-server` / `llama-tts`) running Qwen3-TTS GGUF models with CUDA on Ubuntu and Metal on macOS, without Docker or Python TTS virtual environments.
-  - **Speech-to-Text (STT)** via a PEP 723 `faster-whisper` engine (`scripts/engines/whisper_server.py`) serving OpenAI-compatible `/v1/audio/transcriptions` with `verbose_json` word timestamps behind the same gateway — CUDA or CPU (`device: auto`), no separate OS service.
+  - **Reranking** (`qwen3-reranker-4b`, `/v1/rerank`) via `llama.cpp` (`llama-server --reranking`)
+  - **Multimodal Decisions** (`onejev-9b`, `/v1/systemone`) via `qev` (wrapping `llama-server`)
+  - **Text-to-Speech (TTS)** (`qwen3-tts`, `/v1/audio/speech`) via native `llama.cpp` (`llama-server` / `llama-tts`) on CUDA and Metal
+  - **Speech-to-Text (STT)** (`faster-whisper-large-v3-turbo`, `/v1/audio/transcriptions`) via a PEP 723 `faster-whisper` engine (`scripts/engines/whisper_server.py`) with `verbose_json` word timestamps — CUDA or CPU (`int8`), no separate OS service
+  - **Image Generation** (`flux`, optional `sd-krea`, `/v1/images/generations`) via `stable-diffusion.cpp` (`sd-server`)
+  - **Custom Backends** (`engine: "custom"`, e.g. optional ComfyUI for audio/image/video generation) with enforced `127.0.0.1:${PORT}` binding
 - **Portable Setup & Verification (`scripts/` & `configs/`):** Idempotent installers, health/smoke-test checks, service templates (`systemd --user` / `launchd`), and client config templates.
 - **Loopback-First Security:** All inference services bind strictly to `127.0.0.1` with API key authentication, delegating remote access to your chosen ingress layer (SSH tunnel, Caddy/Nginx reverse proxy, or Tailscale).
 
@@ -54,7 +63,7 @@ It combines local LLM, vision, embeddings, image generation, and text-to-speech 
 - **`gateway`**: Model startup timeout (`health_check_timeout`) and idle unload timeout (`model_ttl`).
 - **`groups`**: VRAM swapping policies (`heavy` uses `swap: true, exclusive: true`; `light` uses `swap: false, exclusive: false`; `persistent` uses `swap: false, exclusive: false, persistent: true` so lightweight CPU/RAM models stay warm and are never evicted by `heavy` swaps).
 - **`models`**: Enable/disable models (`enabled: true | false`), adjust context window / GPU layers / Jinja tool calling, or add your own GGUF entries.
-- **`defaults`**: Default model IDs used by verification checks and client integrations (`chat_model`, `vision_model`, `light_chat_model`, `embedding_model`, `tts_model`, `image_model`).
+- **`defaults`**: Default model IDs used by verification checks and client integrations (`chat_model`, `vision_model`, `embedding_model`, `reranker_model`, `decision_model`, `tts_model`, `stt_model`, `image_model`).
 
 Apply changes by regenerating the gateway config and restarting the service:
 ```bash
