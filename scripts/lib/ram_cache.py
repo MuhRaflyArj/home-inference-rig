@@ -53,6 +53,8 @@ def collect_ram_files(cfg: dict, models_dir: Path, ram_cache_dir: Path) -> list[
     for model in cfg.get("models", {}).values():
         if not model.get("enabled") or model.get("cache_mode", "disk") != "ram":
             continue
+        if model.get("source_type") == "local" or (not model.get("sources") and not model.get("source")):
+            continue
 
         sources = model.get("sources") or [model["source"]]
         for src in sources:

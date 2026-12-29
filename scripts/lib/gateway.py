@@ -34,6 +34,16 @@ SD_WEIGHT_FLAGS = (
     ("vae", "--vae"),
 )
 
+BASALT_SAMPLING_FLAGS = (
+    "temperature",
+    "top_p",
+    "top_k",
+    "min_p",
+    "presence_penalty",
+    "frequency_penalty",
+    "repetition_penalty",
+)
+
 def load_config() -> dict:
     settings = REPO_ROOT / "settings.yaml"
     if not settings.is_file():
@@ -214,35 +224,123 @@ def build_qev_cmd(cfg: dict, name: str, model: dict, base_dir: str) -> str:
 
     return " ".join(cmd)
 
+def build_basalt_cmd(cfg: dict, name: str, model: dict, base_dir: str) -> str:
+    p = model.get("params", {})
+    if p.get("model_path"):
+        model_path = runtime_path(str(p["model_path"]))
+    elif model.get("source"):
+        model_path = f"{base_dir}/{model['source']['subdir'].strip('/')}/{p['model_file']}"
+    elif p.get("model_file"):
+        model_path = f"{base_dir}/{str(p['model_file']).lstrip('/')}"
+    else:
+        raise SystemExit(f"[gateway] ERROR: basalt model '{name}' requires params.model_path or params.model_file")
 
-def build_model_entry(cfg: dict, name: str, model: dict, ttl: int) -> dict:
+    cmd = [
+        quote_path(f"{runtime_path(cfg['server']['bin_dir'])}/basalt"),
+        "serve",
+        quote_path(model_path),
+        "--host 127.0.0.1",
+        "--port ${PORT}",
+    ]
+
+    for key, flag in (
+        ("alias", "--alias"),
+        ("max_context", "--max-context"),
+        ("kv", "--kv"),
+        ("ple_io", "--ple-io"),
+        ("spec", "--spec"),
+        ("vram_reserve_mib", "--vram-reserve-mib"),
+    ):
+        if key in p and p[key] is not None and p[key] != "":
+            cmd.append(f"{flag} {shlex.quote(str(p[key]))}")
+
+    vision = p.get("vision")
+    if vision is True:
+        cmd.append("--vision")
+    elif isinstance(vision, str) and vision.strip():
+        cmd.append(f"--vision {shlex.quote(vision.strip())}")
+
+    for key in BASALT_SAMPLING_FLAGS:
+        if key in p and p[key] is not None:
+            cmd.append(f"--{key.replace('_', '-')} {shlex.quote(str(p[key]))}")
+
+    cmd.extend(_extra_args(p.get("extra_args")))
+    return " ".join(cmd)
+
+def build_custom_cmd(cfg: dict, name: str, model: dict, base_dir: str) -> str:
+    p = model.get("params", {})
+    raw_cmd = p.get("cmd")
+    if not raw_cmd:
+        raise SystemExit(f"[gateway] ERROR: custom model '{name}' requires params.cmd")
+
+    tokens = {
+        "bin_dir": runtime_path(cfg["server"]["bin_dir"]),
+        "models_dir": runtime_path(cfg["server"]["models_dir"]),
+        "base_dir": base_dir,
+        "name": name,
+        "port": "${PORT}",
+    }
+    if isinstance(raw_cmd, list):
+        parts = [quote_path(str(part).format(**tokens)) for part in raw_cmd]
+    else:
+        parts = [str(raw_cmd).format(**tokens)]
+
+    parts.extend(_extra_args(p.get("extra_args")))
+    rendered = " ".join(parts)
+
+    if "0.0.0.0" in rendered:
+        raise SystemExit(f"[gateway] ERROR: custom model '{name}' must not bind to 0.0.0.0")
+    if "127.0.0.1" not in rendered or "${PORT}" not in rendered:
+        raise SystemExit(
+            f"[gateway] ERROR: custom model '{name}' cmd must bind strictly to 127.0.0.1 and use ${{PORT}}"
+        )
+    return rendered
+
+def build_model_entry(cfg: dict, name: str, model: dict, default_ttl: int) -> dict:
     use_ram = model.get("cache_mode", "disk") == "ram" and platform.system() != "Darwin"
     base_dir = runtime_path(cfg["server"]["ram_cache_dir"] if use_ram else cfg["server"]["models_dir"])
     engine = model.get("engine")
+    ttl = int(model.get("ttl", default_ttl))
 
     if engine == "llama-server":
-        return {"cmd": build_llama_cmd(cfg, model, use_ram, base_dir), "ttl": ttl}
-
-    if engine == "sd-server":
-        return {
+        entry: dict = {"cmd": build_llama_cmd(cfg, model, use_ram, base_dir), "ttl": ttl}
+    elif engine == "sd-server":
+        entry = {
             "cmd": build_sd_cmd(cfg, model, use_ram, base_dir),
             "ttl": ttl,
             "checkEndpoint": str(model.get("check_endpoint", "/v1/models")),
         }
-
-    if engine == "qev":
+    elif engine == "qev":
         qev_bin = Path(cfg["server"]["bin_dir"]).expanduser() / "qev"
         if not os.access(qev_bin, os.X_OK):
             raise SystemExit(
                 '[gateway] ERROR: qev not found in bin_dir; run: uv tool install "qev @ git+https://github.com/OmniJev/OneJev.git"'
             )
-        return {
+        entry = {
             "cmd": build_qev_cmd(cfg, name, model, base_dir),
             "ttl": ttl,
             "checkEndpoint": "/health",
         }
+    elif engine == "basalt":
+        entry = {
+            "cmd": build_basalt_cmd(cfg, name, model, base_dir),
+            "ttl": ttl,
+            "checkEndpoint": "/health",
+        }
+    elif engine == "custom":
+        entry = {
+            "cmd": build_custom_cmd(cfg, name, model, base_dir),
+            "ttl": ttl,
+            "checkEndpoint": "/health",
+        }
+    else:
+        raise SystemExit(f"[gateway] ERROR: unsupported engine '{engine}' for {name}")
 
-    raise SystemExit(f"[gateway] ERROR: unsupported engine '{engine}' for {name}")
+    if model.get("check_endpoint"):
+        entry["checkEndpoint"] = str(model["check_endpoint"])
+    if model.get("aliases"):
+        entry["aliases"] = [str(a) for a in model["aliases"]]
+    return entry
 
 def main():
     cfg = load_config()

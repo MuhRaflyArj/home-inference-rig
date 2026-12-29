@@ -195,6 +195,52 @@ models:
       flow_shift: 3.0
       sampling_method: "euler"
 
+  # Optional Blackwell-optimized basalt models (local weights; disabled by default)
+  muse-glimmer-30b-unbound:
+    enabled: false
+    profile: "llm"
+    engine: "basalt"
+    group: "heavy"
+    cache_mode: "disk"
+    source_type: "local"
+    params:
+      model_path: "~/models/basalt/muse-glimmer-30b-unbound.basalt"
+      alias: "muse-glimmer-30b-unbound"
+      max_context: 32768
+      kv: "int8"
+      ple_io: "direct"
+      vram_reserve_mib: 512
+
+  qwen4-35b-abliterated:
+    enabled: false
+    profile: "llm"
+    engine: "basalt"
+    group: "heavy"
+    cache_mode: "disk"
+    source_type: "local"
+    params:
+      model_path: "~/models/basalt/qwen4-35b-abliterated.basalt"
+      alias: "qwen4-35b-abliterated"
+      max_context: 32768
+      kv: "int8"
+      ple_io: "direct"
+      vram_reserve_mib: 512
+
+  gemma4-26b-heretic:
+    enabled: false
+    profile: "llm"
+    engine: "basalt"
+    group: "heavy"
+    cache_mode: "disk"
+    source_type: "local"
+    params:
+      model_path: "~/models/basalt/gemma4-26b-heretic.basalt"
+      alias: "gemma4-26b-heretic"
+      max_context: 32768
+      kv: "int8"
+      ple_io: "direct"
+      vram_reserve_mib: 512
+
 defaults:
   chat_model: "qwen3.8-27b"
   vision_model: "qwen3.8-27b-vision"

@@ -52,6 +52,10 @@ def load_config(dry_run: bool = False) -> dict:
     return yaml.safe_load(settings.read_text(encoding="utf-8"))
 
 
+def is_local_model(model: dict) -> bool:
+    return model.get("source_type") == "local" or (not model.get("sources") and not model.get("source"))
+
+
 def iter_files(
     cfg: dict,
     models_dir: Path,
@@ -60,6 +64,9 @@ def iter_files(
     seen = set()
     for name, model in cfg["models"].items():
         if not model.get("enabled") or (profiles and model["profile"] not in profiles):
+            continue
+        if is_local_model(model):
+            print(f"[models] skipped local-only model: {name}")
             continue
 
         sources = model.get("sources") or [model["source"]]
@@ -152,11 +159,19 @@ def main() -> None:
             if cleaned:
                 profiles.update(PROFILE_ALIASES.get(cleaned, (cleaned,)))
 
+    matched = [
+        m for m in cfg["models"].values()
+        if m.get("enabled") and (not profiles or m["profile"] in profiles)
+    ]
     files = list(iter_files(cfg, models_dir, profiles))
-    if profiles and not files:
+    if profiles and not matched:
         raise SystemExit(
             f"[models] ERROR: no enabled models matched profile(s): {', '.join(sorted(profiles))}"
         )
+    if not files:
+        if matched:
+            print("[models] All matched enabled models are local-only; nothing to download.")
+        return
 
     ensure_dirs(cfg, profiles, args.dry_run)
 
