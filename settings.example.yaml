@@ -264,6 +264,19 @@ models:
       device: "auto"
       compute_type: "float16"
 
+  # Optional ComfyUI backend for audio, image, and video workflows (disabled by default)
+  # See configs/engines/comfyui.md for setup and /upstream/comfyui/ usage.
+  comfyui:
+    enabled: false
+    profile: "media"
+    engine: "custom"
+    group: "heavy"
+    cache_mode: "disk"
+    source_type: "local"
+    check_endpoint: "/system_stats"
+    params:
+      cmd: "{bin_dir}/comfyui --listen 127.0.0.1 --port {port}"
+
 defaults:
   chat_model: "qwen3.8-27b"
   vision_model: "qwen3.8-27b-vision"
