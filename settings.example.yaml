@@ -133,7 +133,7 @@ models:
     enabled: true
     profile: "tts"
     engine: "llama-server"
-    group: "light"
+    group: "heavy"
     cache_mode: "disk"
     source:
       repo: "ggml-org/Qwen3-TTS-12Hz-1.7B-Base-GGUF"

@@ -106,6 +106,8 @@ def build_llama_cmd(cfg: dict, model: dict, use_ram: bool, base_dir: str) -> str
 
     if "gpu_layers" in p:
         cmd.append(f"--n-gpu-layers {p['gpu_layers']}")
+        if not isinstance(p["gpu_layers"], bool) and p["gpu_layers"] == 0:
+            cmd.append("--device none")
 
     if "flash_attention" in p:
         cmd.append(f"--flash-attn {'on' if p['flash_attention'] else 'off'}")
