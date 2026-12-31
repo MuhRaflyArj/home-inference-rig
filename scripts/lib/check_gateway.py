@@ -269,7 +269,6 @@ def main():
 
     light_loaded = run_light_chat_check(results, base_url, api_key, timeout, light_model)
     run_check(results, "rerank", lambda: check_rerank(base_url, api_key, timeout, reranker_model))
-    run_check(results, "decision", lambda: check_systemone(base_url, api_key, timeout, decision_model, with_image=False))
     run_coexistence_check(
         results,
         base_url,
@@ -281,8 +280,20 @@ def main():
         groups_cfg,
     )
 
+    decision_loaded = run_check(
+        results, "decision",
+        lambda: check_systemone(base_url, api_key, timeout, decision_model, with_image=False),
+    )
+    # Check the actual resident model immediately before switching. A successful
+    # earlier chat may already have been evicted by the decision model.
+    candidates = ((decision_model, decision_loaded), (light_model, light_loaded), (chat_model, chat_loaded))
+    prior = next((m for m, ok in candidates if m and ok), None)
+    prior_loaded = []
+    if prior and vision_model and prior != vision_model and run_check(
+        results, "running-before-swap", lambda: check_running(base_url, api_key, short_timeout, prior)
+    ):
+        prior_loaded.append(prior)
     vision_loaded = run_vision_check(results, base_url, api_key, timeout, vision_model)
-    prior_loaded = [m for m, ok in ((chat_model, chat_loaded), (light_model, light_loaded)) if m and ok and m != vision_model]
     run_group_swap_check(
         results,
         base_url,

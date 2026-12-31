@@ -75,13 +75,19 @@ cmake_build_and_link() {
 }
 
 install_llama_swap() {
-  local os arch version tmp_dir url
+  local os arch version tmp_dir url digest
   os="$(detect_os)"
   arch="$(detect_arch)"
 
-  version="$(curl -fsSL https://api.github.com/repos/mostlygeek/llama-swap/releases/latest \
-    | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/')"
-  [[ -n "$version" ]] || die "Failed to resolve latest llama-swap version"
+  # Update all four release digests together. Then run scripts/checks/test_gateway_swap.py.
+  version=v287
+  case "${os}_${arch}" in
+    linux_amd64) digest=925c5e968328aecf528eaf6a418e928119f6e821b709b328f953d1896dc325ac ;;
+    linux_arm64) digest=ed4c1702f53990f57896dbbee9df58a8fc7ecd8a945a55461ed4bbb4f6401778 ;;
+    darwin_amd64) digest=748ed26aa1d9b36de4a399671f6e77c48beda9a52c0d75f666a7e05e706423dd ;;
+    darwin_arm64) digest=b122303ccc7d7439f928d9ba6a7e4835e8b9a65baa27f6016713c8f620883137 ;;
+    *) die "Unsupported llama-swap build: ${os}_${arch}" ;;
+  esac
 
   tmp_dir="$(mktemp -d)"
   url="https://github.com/mostlygeek/llama-swap/releases/download/${version}/llama-swap_${version#v}_${os}_${arch}.tar.gz"
@@ -90,6 +96,11 @@ install_llama_swap() {
     trap 'rm -rf "$tmp_dir"' EXIT
     log "Installing llama-swap $version (${os}_${arch})"
     curl -fsSL -o "$tmp_dir/llama-swap.tar.gz" "$url"
+    if [[ "$os" == darwin ]]; then
+      printf '%s  %s\n' "$digest" "$tmp_dir/llama-swap.tar.gz" | shasum -a 256 -c -
+    else
+      printf '%s  %s\n' "$digest" "$tmp_dir/llama-swap.tar.gz" | sha256sum -c -
+    fi
     tar -xzf "$tmp_dir/llama-swap.tar.gz" -C "$tmp_dir"
     install -m 0755 "$tmp_dir/llama-swap" "$HOME/.local/bin/llama-swap"
   )
