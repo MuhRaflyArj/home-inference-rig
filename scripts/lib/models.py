@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -18,7 +19,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import yaml
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 from huggingface_hub import hf_hub_download
 from huggingface_hub.errors import HfHubHTTPError
 
@@ -158,6 +159,26 @@ def warm_stt_env() -> None:
         )
     print("[models] faster-whisper uv environment ready")
 
+def check_prerequisites(cfg: dict, matched: list[dict], env_path: Path) -> None:
+    if env_path.is_file():
+        key = (dotenv_values(env_path).get("SERVER_API_KEY") or "").strip()
+        if not key or key == "<token_here>":
+            raise SystemExit("[models] Set SERVER_API_KEY in .env before downloading models.")
+
+    for model in matched:
+        if model["engine"] not in {"basalt", "llama-server"}:
+            continue
+        binary = Path(cfg["server"]["bin_dir"]).expanduser() / model["engine"]
+        if not binary.is_file() or not os.access(binary, os.X_OK):
+            raise SystemExit(f"[models] Missing executable {binary}. See README or use settings.chat.yaml.")
+        if model["engine"] == "basalt" and is_local_model(model):
+            params = model["params"]
+            path = (Path(params["model_path"]).expanduser() if params.get("model_path")
+                    else Path(cfg["server"]["models_dir"]).expanduser() / params["model_file"])
+            if not path.is_file() or not path.stat().st_size:
+                raise SystemExit(f"[models] Missing local Basalt weights: {path}. See README or use settings.chat.yaml.")
+
+
 def main() -> None:
     args = parse_args()
     env_path = REPO_ROOT / ".env"
@@ -178,6 +199,8 @@ def main() -> None:
         m for m in cfg["models"].values()
         if m.get("enabled") and (not profiles or m["profile"] in profiles)
     ]
+    if not args.dry_run:
+        check_prerequisites(cfg, matched, env_path)
     files = list(iter_files(cfg, models_dir, profiles))
     if profiles and not matched:
         raise SystemExit(

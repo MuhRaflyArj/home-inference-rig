@@ -1,0 +1,30 @@
+server:
+  gateway_listen: "127.0.0.1:8080"
+  base_url: "http://127.0.0.1:8080"
+  bin_dir: "~/.local/bin"
+  models_dir: "~/models"
+  ram_cache_dir: "/mnt/ramcache"
+
+groups:
+  heavy:
+    swap: true
+    exclusive: true
+
+models:
+  qwen2.5-0.5b:
+    enabled: true
+    profile: llm
+    engine: llama-server
+    group: heavy
+    cache_mode: disk
+    source:
+      repo: Qwen/Qwen2.5-0.5B-Instruct-GGUF
+      subdir: llm/qwen2.5-0.5b
+      files: [qwen2.5-0.5b-instruct-q4_k_m.gguf]
+    params:
+      model_file: qwen2.5-0.5b-instruct-q4_k_m.gguf
+      context_window: 4096
+      jinja: true
+
+defaults:
+  chat_model: qwen2.5-0.5b

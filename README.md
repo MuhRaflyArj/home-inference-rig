@@ -26,12 +26,12 @@ It is the central local AI backend that hosts, orchestrates, and serves models a
 
 ## Server Setup & Verification
 
-1. Copy the example config and secrets file if they do not exist yet:
-   ```bash
-   cp settings.example.yaml settings.yaml
-   cp .env.example .env
-   chmod 600 .env
-   ```
+1. Choose a configuration before downloading weights. Keep existing `settings.yaml` and `.env` files on upgrades.
+
+   - **Portable chat** on CUDA or Metal. Run `cp settings.chat.yaml settings.yaml` for one small Qwen model. Use its name `qwen2.5-0.5b` in your client. This profile supports chat only. Skip multimodal checks.
+   - **Full rig** on Blackwell. Run `cp settings.example.yaml settings.yaml`. Supply the executable `~/.local/bin/basalt` and both local files `~/models/basalt/muse-glimmer-30b.basalt` and `~/models/basalt/qwen4-35b.basalt`. The installer does not provide these. Adjust `server.bin_dir` and `params.model_path` if needed.
+
+   Leave `.env` absent to let the gateway generate a private `SERVER_API_KEY`. If you need gated downloads, copy `.env.example` to `.env`, run `chmod 600 .env`, and set both `SERVER_API_KEY` (generate with `openssl rand -hex 32`) and `HF_TOKEN`. Use the same server key for HAO's `PRIMARY_API_KEY`.
 2. Install native runtimes (`llama.cpp`, `stable-diffusion.cpp`, `llama-swap`, `uv`, `ffmpeg`) and verify the host toolchain:
    ```bash
    ./scripts/install/core.sh
