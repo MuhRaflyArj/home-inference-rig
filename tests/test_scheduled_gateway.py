@@ -40,6 +40,11 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
     async def backend(self, req):
         self.assertEqual(req.headers["Authorization"], "Bearer private")
         self.calls.append(req.path)
+        if req.path == "/upstream/comfyui/prompt":
+            return web.json_response({"prompt_id": "render"})
+        if req.path == "/upstream/comfyui/queue":
+            self.started.set()
+            return web.json_response({"queue_running": [] if self.release.is_set() else [1], "queue_pending": []})
         if req.path == "/running":
             return web.json_response({"running": []})
         if req.path == "/upstream/bad/fail":
@@ -117,3 +122,16 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status, 200)
         self.assertIn("/upstream/b/health", self.calls)
         self.assertIn(b'name="model"', await response.read())
+
+    async def test_async_workflow_holds_gpu_through_polling(self):
+        async with asyncio.timeout(5):
+            resp = await self.client.post("/upstream/comfyui/prompt", json={})
+            self.assertEqual((await resp.json())["prompt_id"], "render")
+            waiting = asyncio.create_task(self.client.get("/upstream/b/chat"))
+            await self.started.wait()
+            history = await self.client.get("/upstream/comfyui/history/render")
+            self.assertEqual(history.status, 200)
+            self.assertNotIn("/upstream/b/health", self.calls)
+            self.release.set()
+            self.assertEqual((await waiting).status, 200)
+            self.assertIn("/upstream/b/health", self.calls)

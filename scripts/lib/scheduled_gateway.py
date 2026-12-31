@@ -69,6 +69,8 @@ class Gateway:
         self.heavy = set(config["groups"].get("heavy", {}).get("members", []))
         self.queue_timeout = options.pop("queue_timeout_seconds", 900)
         self.queue = FairQueue(**options)
+        self.workflow = None
+        self.workflow_model = None
         self.load_timeout = config["healthCheckTimeout"] + 10
 
     async def handle(self, request):
@@ -91,23 +93,68 @@ class Gateway:
                 raise web.HTTPBadRequest(text="Missing or unknown model")
             if model not in self.heavy:
                 return await self.forward(request, body)
-            start = time.monotonic()
-            async with self.queue.slot(model, timeout=self.queue_timeout) as slot:
-                admitted = time.monotonic()
-                with slot.loading():
-                    await self.ensure_ready(model)
-                ready = time.monotonic()
-                try:
-                    return await self.forward(request, body)
-                finally:
-                    LOG.info("model=%s wait=%.3f load=%.3f service=%.3f", model,
-                             admitted-start, ready-admitted, time.monotonic()-ready)
+            path = request.path
+            if model == self.workflow_model and (
+                request.method == "GET" or path.endswith(("/interrupt", "/queue"))
+            ):
+                return await self.forward(request, body)
+            return await self.run_heavy(request, body, model)
         except QueueFull as exc:
             raise web.HTTPTooManyRequests(headers={"Retry-After": "5"}) from exc
         except TimeoutError as exc:
             raise web.HTTPGatewayTimeout(text="Queue or backend timeout") from exc
         except aiohttp.ClientError as exc:
             raise web.HTTPBadGateway(text="Gateway backend unavailable") from exc
+
+    async def run_heavy(self, request, body, model):
+        start = time.monotonic()
+        async with self.queue.slot(model, timeout=self.queue_timeout) as slot:
+            admitted = time.monotonic()
+            with slot.loading():
+                await self.ensure_ready(model)
+            ready = time.monotonic()
+            try:
+                if (request.method == "POST" and model == self.aliases.get("comfyui")
+                    and request.path.rstrip("/").endswith("/prompt")):
+                    # The submission returns before inference finishes. Keep this
+                    # handler's GPU slot while allowing the client to poll progress.
+                    self.workflow_model = model
+                    self.workflow = asyncio.create_task(self.run_prompt(request, body, model))
+                    try:
+                        return await asyncio.shield(self.workflow)
+                    except asyncio.CancelledError:
+                        # A lost client does not cancel an accepted ComfyUI job.
+                        await self.workflow
+                        raise
+                    finally:
+                        self.workflow_model = self.workflow = None
+                return await self.forward(request, body)
+            finally:
+                LOG.info("model=%s wait=%.3f load=%.3f service=%.3f", model,
+                         admitted-start, ready-admitted, time.monotonic()-ready)
+
+    async def run_prompt(self, request, body, model):
+        try:
+            return await self.forward(request, body)
+        finally:
+            # ComfyUI moves a prompt atomically from pending to running. Both
+            # lists empty also covers errors and prompts cancelled before start.
+            url = f"{self.backend}/upstream/{model}/queue"
+            while True:
+                await asyncio.sleep(0.5)
+                try:
+                    async with self.session.get(url, timeout=10) as resp:
+                        resp.raise_for_status()
+                        state = await resp.json()
+                        if not state["queue_running"] and not state["queue_pending"]:
+                            break
+                except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError):
+                    LOG.warning("Cannot confirm %s is idle. Holding GPU and retrying.", model)
+                    await asyncio.sleep(4.5)
+
+    async def close(self, app):
+        if self.workflow:
+            self.workflow.cancel()
 
     async def ensure_ready(self, model):
         # Check readiness on each turn because the backend can expire while idle.
@@ -129,6 +176,8 @@ class Gateway:
         async with self.session.request(request.method, url, data=body or None, headers=headers,
                                         allow_redirects=False) as upstream:
             response = web.StreamResponse(status=upstream.status, headers=headers_for_proxy(upstream.headers))
+            if asyncio.current_task() is self.workflow:
+                response.force_close()
             await response.prepare(request)
             try:
                 async for chunk in upstream.content.iter_any():
@@ -181,6 +230,7 @@ async def serve():
             gateway = Gateway(config, options, public_key, backend, session)
             app = web.Application(client_max_size=64 * 1024**2)
             app.router.add_route("*", "/{tail:.*}", gateway.handle)
+            app.on_shutdown.append(gateway.close)
             runner = web.AppRunner(app, handler_cancellation=True, access_log=None)
             await runner.setup()
             try:
