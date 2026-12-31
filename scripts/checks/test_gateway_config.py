@@ -1,4 +1,5 @@
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -6,7 +7,8 @@ from unittest.mock import patch
 
 import yaml
 
-from scripts.lib import gateway
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+import gateway
 
 
 class GatewayConfigTests(unittest.TestCase):
