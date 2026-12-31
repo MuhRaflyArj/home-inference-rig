@@ -28,6 +28,7 @@ SD_WEIGHT_FLAGS = (
     ("model", "--model"),
     ("diffusion_model", "--diffusion-model"),
     ("llm", "--llm"),
+    ("llm_vision", "--llm_vision"),
     ("t5xxl", "--t5xxl"),
     ("clip_l", "--clip_l"),
     ("clip_g", "--clip_g"),

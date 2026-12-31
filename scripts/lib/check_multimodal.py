@@ -19,6 +19,8 @@ import subprocess
 import sys
 import tempfile
 import urllib.error
+import urllib.request
+import uuid
 from pathlib import Path
 
 from PIL import Image
@@ -179,6 +181,85 @@ def check_image_gen(
     return f"{model} -> PNG {w}x{h} ({len(img_bytes)} bytes)"
 
 
+def check_image_edit(
+    base_url: str,
+    api_key: str,
+    timeout: float,
+    model: str | None,
+    artifacts_dir: Path,
+) -> str:
+    if not model:
+        raise SkipCheck("defaults.image_model is missing or disabled in settings.yaml")
+
+    w, h = EXPECTED_IMAGE_SIZE
+    src_path = artifacts_dir / "image-check.png"
+    if src_path.is_file():
+        src_bytes = src_path.read_bytes()
+    else:
+        buf = io.BytesIO()
+        Image.new("RGB", EXPECTED_IMAGE_SIZE, (220, 30, 30)).save(buf, format="PNG")
+        src_bytes = buf.getvalue()
+
+    boundary = f"----image-edit-check-{uuid.uuid4().hex}"
+    fields = {
+        "model": model,
+        "prompt": "change the red circle to a blue square on a solid white background",
+        "size": f"{w}x{h}",
+        "n": "1",
+        "response_format": "b64_json",
+    }
+    body = bytearray()
+    for key, value in fields.items():
+        body += f"--{boundary}\r\n".encode()
+        body += f'Content-Disposition: form-data; name="{key}"\r\n\r\n'.encode()
+        body += f"{value}\r\n".encode()
+    body += f"--{boundary}\r\n".encode()
+    body += b'Content-Disposition: form-data; name="image[]"; filename="input.png"\r\n'
+    body += b"Content-Type: image/png\r\n\r\n"
+    body += src_bytes
+    body += f"\r\n--{boundary}--\r\n".encode()
+
+    req = urllib.request.Request(
+        f"{base_url}/v1/images/edits",
+        data=bytes(body),
+        headers={
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "Accept": "application/json",
+            "Authorization": f"Bearer {api_key}",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            status, raw = resp.status, resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as err:
+        status, raw = err.code, err.read().decode("utf-8", errors="replace")
+
+    if status != 200:
+        raise RuntimeError(f"{model} /v1/images/edits returned HTTP {status}: {raw[:160]}")
+
+    items = json.loads(raw).get("data") or []
+    b64_data = items[0].get("b64_json") if items else None
+    if not b64_data:
+        raise RuntimeError(f"{model} /v1/images/edits response missing data[0].b64_json")
+
+    img_bytes = base64.b64decode(b64_data)
+    png_path = artifacts_dir / "image-edit-check.png"
+    png_path.write_bytes(img_bytes)
+
+    with Image.open(io.BytesIO(img_bytes)) as img:
+        img_format = img.format
+        img_size = img.size
+        img.load()
+
+    if img_format != "PNG":
+        raise RuntimeError(f"expected PNG image, got {img_format!r}")
+    if img_size != EXPECTED_IMAGE_SIZE:
+        raise RuntimeError(f"expected {w}x{h}, got {img_size[0]}x{img_size[1]}")
+
+    return f"{model} -> edited PNG {w}x{h} ({len(img_bytes)} bytes)"
+
+
 def probe_model(
     base_url: str,
     api_key: str,
@@ -316,6 +397,7 @@ def main() -> None:
         )
 
         image_loaded = run_check(results, "image-gen", lambda: check_image_gen(base_url, api_key, timeout, image_model, artifacts_dir))
+        run_check(results, "image-edit", lambda: check_image_edit(base_url, api_key, timeout, image_model, artifacts_dir))
         prior_light = [m for m in loaded_non_heavy if m != image_model]
         run_check(
             results,
