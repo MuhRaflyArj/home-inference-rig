@@ -152,6 +152,11 @@ def sync_file(src: Path, dst: Path, ram_cache_dir: Path, dry_run: bool) -> None:
 
         raise SystemExit(f"[ram-cache] ERROR: failed to copy {src} -> {dst}: {exc.strerror or exc}") from None
 
+def identity(path: Path) -> list[int]:
+    stat = path.stat()
+    return [stat.st_ino, stat.st_ctime_ns]
+
+
 def sync_cache(root: Path, files: list[tuple[Path, Path]], dry_run: bool) -> None:
     """Only touch files we copied. Leave legacy files and user replacements alone."""
     manifest = root / ".hir-files.json"
@@ -166,7 +171,7 @@ def sync_cache(root: Path, files: list[tuple[Path, Path]], dry_run: bool) -> Non
         if not path.exists():
             continue
         name = str(path.relative_to(root))
-        if owned.get(name) != path.stat().st_ino:
+        if owned.get(name) != identity(path):
             if path in expected:
                 raise SystemExit(f"[ram-cache] Refusing to overwrite unmanaged file: {path}")
             continue
@@ -188,10 +193,11 @@ def sync_cache(root: Path, files: list[tuple[Path, Path]], dry_run: bool) -> Non
     finally:
         # Remember completed copies even if a later model runs out of RAM.
         if root.is_dir():
-            current = {str(p.relative_to(root)): p.stat().st_ino for p in expected if p.is_file()}
-            with tempfile.NamedTemporaryFile(mode="w", dir=root, delete=False) as f:
-                json.dump(current, f)
-            os.replace(f.name, manifest)
+            current = {str(p.relative_to(root)): identity(p) for p in expected if p.is_file()}
+            with tempfile.TemporaryDirectory(dir=root) as staging:
+                candidate = Path(staging) / "manifest"
+                candidate.write_text(json.dumps(current))
+                candidate.replace(manifest)
 
 def main():
     if platform.system() == "Darwin":

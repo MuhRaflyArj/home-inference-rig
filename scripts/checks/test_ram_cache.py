@@ -16,12 +16,16 @@ class CacheTest(unittest.TestCase):
             source.write_text("other")
             target = root / "weights"
             sync_cache(root, [(source, target)], False)
+            replacement = root / "user"
+            sync_cache(root, [(source, target), (source, replacement)], False)
+            replacement.write_text("user")
             extra = root / "extra"
             extra.write_text("extra")
             sync_cache(root, [], True)
             self.assertTrue(target.exists())
             sync_cache(root, [], False)
             self.assertFalse(target.exists())
+            self.assertEqual(replacement.read_text(), "user")
             self.assertEqual(source.read_text(), "other")
             self.assertEqual(extra.read_text(), "extra")
             with self.assertRaises(SystemExit):
