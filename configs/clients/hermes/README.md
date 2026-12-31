@@ -30,6 +30,7 @@ Copy [`config.yaml`](config.yaml) to `~/.hermes/config.yaml` (or merge the `mode
 
 Match the model IDs defined in `settings.yaml`:
 
-- **Default coding & reasoning (`heavy`):** `qwen3.8-27b` (`32768` context)
-- **Vision / multimodal (`heavy`):** `qwen3.8-27b-vision` (`32768` context)
-- **Fast / lightweight chat (`light`):** `kev-9b-v2` (`16384` context — co-resides with `light` models without triggering a `heavy` VRAM swap)
+- **Coding and reasoning (`heavy`)** — `qwen4-35b` (`32768` context)
+- **Chat and vision (`heavy`)** — `muse-glimmer-30b` (`32768` context)
+
+Switching between these models unloads the previous one.
