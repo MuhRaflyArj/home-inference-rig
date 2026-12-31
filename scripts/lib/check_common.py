@@ -47,6 +47,16 @@ def load_config() -> dict:
     return yaml.safe_load(stream=SETTINGS_PATH.read_text(encoding="utf-8"))
 
 
+def inference_timeout(cfg: dict) -> float:
+    """Allow time for a queue wait, a cold start and a complete response."""
+    load = float(cfg.get("gateway", {}).get("health_check_timeout", 600))
+    scheduler = cfg.get("scheduler", {})
+    if not scheduler.get("enabled"):
+        return load
+    wait = float(scheduler.get("queue_timeout_seconds", 900))
+    return wait + load + 3600 + 100
+
+
 def load_api_key() -> str:
     if not ENV_PATH.is_file():
         raise SystemExit("[check] ERROR: .env not found.")

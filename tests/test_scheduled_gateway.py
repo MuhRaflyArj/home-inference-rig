@@ -188,3 +188,13 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(asyncio.CancelledError):
                 await workflow
             self.release.set()
+
+    async def test_expired_waiter_does_not_trigger_a_load(self):
+        self.gateway.queue_timeout = 0.02
+        stream = await self.client.get("/upstream/a/stream")
+        self.assertEqual(await stream.content.readexactly(5), b"first")
+        self.assertEqual((await self.client.get("/upstream/b/chat")).status, 504)
+        self.release.set()
+        await stream.read()
+        self.assertNotIn("/upstream/b/health", self.calls)
+        self.assertEqual((await self.client.get("/upstream/b/chat")).status, 200)

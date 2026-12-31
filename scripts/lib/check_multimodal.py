@@ -24,6 +24,7 @@ from pathlib import Path
 from PIL import Image
 
 from check_common import (
+    inference_timeout,
     REPO_ROOT,
     SkipCheck,
     base_arg_parser,
@@ -210,7 +211,7 @@ def main() -> None:
     api_key = load_api_key()
     base_url, _ = resolve_target(cfg, args.remote)
 
-    timeout = float(cfg.get("gateway", {}).get("health_check_timeout", 600))
+    timeout = inference_timeout(cfg)
     short_timeout = min(timeout, 30.0)
     models_cfg = cfg.get("models", {})
     groups_cfg = cfg.get("groups", {})

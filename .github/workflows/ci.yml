@@ -54,3 +54,22 @@ jobs:
             echo "$bad"
             exit 1
           fi
+
+  gateway-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install pyyaml python-dotenv 'aiohttp>=3.12,<4' pillow
+      - run: python -m unittest discover -s tests
+      - run: python -m unittest discover -s scripts/checks
+      - name: Verify the pinned gateway with fake backends
+        if: hashFiles('scripts/checks/test_gateway_swap.py') != ''
+        run: |
+          source scripts/lib/common.sh
+          mkdir -p "$HOME/.local/bin"
+          install_llama_swap
+          export PATH="$HOME/.local/bin:$PATH"
+          python scripts/checks/test_gateway_swap.py

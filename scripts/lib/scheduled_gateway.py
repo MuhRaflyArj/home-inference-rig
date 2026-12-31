@@ -74,6 +74,32 @@ def requested_model(request, body, aliases):
         raise web.HTTPBadRequest(text="Expected a model in JSON or multipart form") from exc
 
 
+def positive_number(value, name):
+    if isinstance(value, bool):
+        raise ValueError(f"{name} must be positive and finite")
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name} must be positive and finite") from None
+    if not math.isfinite(number) or number <= 0:
+        raise ValueError(f"{name} must be positive and finite")
+    return number
+
+
+def positive_integer(value, name):
+    if isinstance(value, bool):
+        raise ValueError(f"{name} must be a positive integer")
+    if isinstance(value, float) and not value.is_integer():
+        raise ValueError(f"{name} must be a positive integer")
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name} must be a positive integer") from None
+    if number < 1:
+        raise ValueError(f"{name} must be a positive integer")
+    return number
+
+
 class Gateway:
     def __init__(self, config, options, public_key, backend, session):
         self.key = public_key
@@ -83,13 +109,15 @@ class Gateway:
         self.aliases = {alias: name for name, m in self.models.items()
                         for alias in [name, *m.get("aliases", [])]}
         self.heavy = set(config["groups"].get("heavy", {}).get("members", []))
-        self.queue_timeout = options.pop("queue_timeout_seconds", 900)
-        self.workflow_timeout = float(options.pop("workflow_timeout_seconds", 3600))
-        self.workflow_max_failures = int(options.pop("workflow_max_failures", 12))
-        if not math.isfinite(self.workflow_timeout) or self.workflow_timeout <= 0:
-            raise ValueError("workflow_timeout_seconds must be positive and finite")
-        if self.workflow_max_failures < 1:
-            raise ValueError("workflow_max_failures must be positive")
+        self.queue_timeout = positive_number(
+            options.pop("queue_timeout_seconds", 900), "queue_timeout_seconds"
+        )
+        self.workflow_timeout = positive_number(
+            options.pop("workflow_timeout_seconds", 3600), "workflow_timeout_seconds"
+        )
+        self.workflow_max_failures = positive_integer(
+            options.pop("workflow_max_failures", 12), "workflow_max_failures"
+        )
         self.queue = FairQueue(**options)
         self.workflow = None
         self.workflow_model = None
