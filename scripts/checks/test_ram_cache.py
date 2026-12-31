@@ -1,0 +1,36 @@
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from ram_cache import sync_cache
+
+
+class CacheTest(unittest.TestCase):
+    def test_only_tracked_files_are_pruned(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            mount = Path(tmp).resolve()
+            root = mount / "hir"
+            source = mount / "other"
+            source.write_text("other")
+            target = root / "weights"
+            sync_cache(root, [(source, target)], False)
+            extra = root / "extra"
+            extra.write_text("extra")
+            sync_cache(root, [], True)
+            self.assertTrue(target.exists())
+            sync_cache(root, [], False)
+            self.assertFalse(target.exists())
+            self.assertEqual(source.read_text(), "other")
+            self.assertEqual(extra.read_text(), "extra")
+            with self.assertRaises(SystemExit):
+                sync_cache(root, [(source, extra)], False)
+            (root / "link").symlink_to(mount)
+            with self.assertRaises(SystemExit):
+                sync_cache(root, [(source, root / "link/other")], False)
+            self.assertEqual(source.read_text(), "other")
+
+
+if __name__ == "__main__":
+    unittest.main()
