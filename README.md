@@ -24,6 +24,10 @@ It is the central local AI backend that hosts, orchestrates, and serves models a
 - **Portable Setup & Verification (`scripts/` & `configs/`):** Idempotent installers, health/smoke-test checks, service templates (`systemd --user` / `launchd`), and client config templates.
 - **Loopback-First Security:** All inference services bind strictly to `127.0.0.1` with API key authentication, delegating remote access to your chosen ingress layer (SSH tunnel, Caddy/Nginx reverse proxy, or Tailscale).
 
+## GPU scheduling
+
+The full example enables the [fair GPU queue](configs/scheduler.md) for HTTP inference. Existing configurations without a scheduler section continue to run llama-swap directly.
+
 ## Server Setup & Verification
 
 1. Copy the example config and secrets file if they do not exist yet:

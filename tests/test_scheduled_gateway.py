@@ -1,0 +1,84 @@
+import asyncio
+import sys
+import unittest
+from pathlib import Path
+
+from aiohttp import FormData, web
+from aiohttp.test_utils import TestClient, TestServer
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts/lib"))
+from scheduled_gateway import Gateway
+
+
+class GatewayTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.calls = []
+        self.release = asyncio.Event()
+        self.started = asyncio.Event()
+        inner = web.Application()
+        inner.router.add_route("*", "/{tail:.*}", self.backend)
+        self.server = TestServer(inner)
+        await self.server.start_server()
+        self.addAsyncCleanup(self.server.close)
+        from aiohttp import ClientSession
+        session = ClientSession(headers={"Authorization": "Bearer private"})
+        self.addAsyncCleanup(session.close)
+        config = {"groups": {"heavy": {"members": ["a", "b", "comfyui"]}},
+                  "models": {"a": {"aliases": ["alias"]}, "b": {}, "cpu": {}, "comfyui": {}},
+                  "healthCheckTimeout": 5}
+        self.gateway = Gateway(config, {"max_pending_per_model": 1}, "test",
+                               str(self.server.make_url("/")).rstrip("/"), session)
+        app = web.Application()
+        app.router.add_route("*", "/{tail:.*}", self.gateway.handle)
+        self.client = TestClient(TestServer(app, handler_cancellation=True),
+                                 headers={"Authorization": "Bearer test"})
+        await self.client.start_server()
+        self.addAsyncCleanup(self.client.close)
+        self.addCleanup(self.release.set)
+
+    async def backend(self, req):
+        self.assertEqual(req.headers["Authorization"], "Bearer private")
+        self.calls.append(req.path)
+        if req.path == "/running":
+            return web.json_response({"running": []})
+        if req.path == "/upstream/a/stream":
+            response = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
+            await response.prepare(req)
+            await response.write(b"first")
+            self.started.set()
+            await self.release.wait()
+            await response.write(b"last")
+            return response
+        if req.path == "/v1/audio/transcriptions":
+            data = await req.post()
+            return web.Response(body=data["file"].file.read())
+        return web.Response(body=await req.read())
+
+    async def test_stream_holds_gpu_but_cpu_and_status_bypass_it(self):
+        stream = await self.client.get("/upstream/a/stream")
+        self.assertEqual(await stream.content.readexactly(5), b"first")
+        waiting = asyncio.create_task(self.client.post("/v1/chat/completions", json={"model": "b"}))
+        async with asyncio.timeout(2):
+            while "b" not in self.gateway.queue._queues:
+                await asyncio.sleep(0.001)
+        overflow = await self.client.get("/upstream/b/more")
+        self.assertEqual(overflow.status, 429)
+        self.assertTrue(overflow.headers["Retry-After"])
+        form = FormData()
+        form.add_field("model", "cpu")
+        form.add_field("file", b"audio", filename="test.wav")
+        response = await self.client.post("/v1/audio/transcriptions", data=form)
+        self.assertEqual(await response.read(), b"audio")
+        self.assertEqual((await self.client.get("/v1/models")).status, 200)
+        self.assertNotIn("/upstream/b/health", self.calls)
+        self.release.set()
+        self.assertEqual(await stream.read(), b"last")
+        self.assertEqual(await (await waiting).json(content_type=None), {"model": "b"})
+
+    async def test_auth_aliases_and_invalid_inputs(self):
+        r = await self.client.get("/v1/models", headers={"Authorization": "Bearer wrong"})
+        self.assertEqual(r.status, 401)
+        self.assertEqual((await self.client.get("/upstream/missing/")).status, 400)
+        self.assertEqual(self.calls, [])
+        self.assertEqual((await self.client.post("/v1/chat/completions", json={"model": "alias"})).status, 200)
+        self.assertIn("/upstream/a/health", self.calls)
