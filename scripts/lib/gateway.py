@@ -15,6 +15,7 @@ import secrets
 import shlex
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 import yaml
@@ -403,31 +404,29 @@ def main():
         "models": models,
     }
 
-    OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    OUTPUT_PATH.write_text(yaml.safe_dump(rendered, sort_keys=False), encoding="utf-8")
-
-    print(f"[gateway] Wrote {OUTPUT_PATH.relative_to(REPO_ROOT)}")
-
     bin_dir = Path(cfg["server"]["bin_dir"]).expanduser().resolve()
     configured_bin = bin_dir / "llama-swap"
     llama_swap = str(configured_bin) if os.access(configured_bin, os.X_OK) else shutil.which("llama-swap")
     if not llama_swap:
-        print("[gateway] WARN: llama-swap not found, skipping validation")
-        return
+        raise SystemExit("[gateway] ERROR: llama-swap not found. Run scripts/install/core.sh first.")
 
-    res = subprocess.run(
-        [llama_swap, "-config", str(OUTPUT_PATH), "-validate"],
-        env={**os.environ, "SERVER_API_KEY": api_key},
-        capture_output=True,
-        text=True,
-    )
-
-    if res.returncode != 0:
-        raise SystemExit(
-            f"[gateway] ERROR: validation failed:\n{(res.stderr or res.stdout).strip()}"
+    OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=OUTPUT_PATH.parent) as staging:
+        candidate = Path(staging) / OUTPUT_PATH.name
+        candidate.write_text(yaml.safe_dump(rendered, sort_keys=False), encoding="utf-8")
+        res = subprocess.run(
+            [llama_swap, "-config", str(candidate), "-validate"],
+            env={**os.environ, "SERVER_API_KEY": api_key},
+            capture_output=True,
+            text=True,
         )
-    
-    print(f"[gateway] {res.stdout.strip()}")
+        if res.returncode != 0:
+            raise SystemExit(
+                f"[gateway] ERROR: validation failed:\n{(res.stderr or res.stdout).strip()}"
+            )
+        candidate.replace(OUTPUT_PATH)
+
+    print(f"[gateway] Wrote {OUTPUT_PATH.relative_to(REPO_ROOT)}")
 
 
 if __name__ == "__main__":
