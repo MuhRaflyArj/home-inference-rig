@@ -20,6 +20,7 @@ from pathlib import Path
 import yaml
 
 from check_common import (
+    inference_timeout,
     SkipCheck,
     base_arg_parser,
     enabled_default,
@@ -177,7 +178,7 @@ def main() -> None:
     cfg = load_config()
     api_key = load_api_key()
     base_url, _ = resolve_target(cfg, args.remote)
-    timeout = float(cfg.get("gateway", {}).get("health_check_timeout", 600))
+    timeout = inference_timeout(cfg)
     short_timeout = min(timeout, 30.0)
 
     model = enabled_default(cfg, "stt_model")

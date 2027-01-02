@@ -14,6 +14,7 @@ import sys
 import urllib.error
 
 from check_common import (
+    inference_timeout,
     SkipCheck,
     base_arg_parser,
     fetch_running,
@@ -79,7 +80,7 @@ def main() -> None:
 
     api_key = load_api_key()
     base_url, _ = resolve_target(cfg, args.remote)
-    timeout = float(cfg.get("gateway", {}).get("health_check_timeout", 600))
+    timeout = inference_timeout(cfg)
     short_timeout = min(timeout, 30.0)
     mode = "remote" if args.remote else "local"
     print(f"[check] Running ComfyUI verification ({mode}) against {base_url}")

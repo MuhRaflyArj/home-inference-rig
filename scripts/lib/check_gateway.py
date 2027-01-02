@@ -14,6 +14,7 @@ import sys
 import urllib.error
 
 from check_common import (
+    inference_timeout,
     SkipCheck,
     base_arg_parser,
     chat_completion,
@@ -224,7 +225,7 @@ def main():
     api_key = load_api_key()
     base_url, local_port = resolve_target(cfg, args.remote)
 
-    timeout = float(cfg.get("gateway", {}).get("health_check_timeout", 600))
+    timeout = inference_timeout(cfg)
     short_timeout = min(timeout, 30.0)
 
     models_cfg = cfg.get("models", {})

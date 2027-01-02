@@ -188,3 +188,49 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(asyncio.CancelledError):
                 await workflow
             self.release.set()
+
+    async def test_expired_waiter_does_not_trigger_a_load(self):
+        self.gateway.queue_timeout = 0.02
+        stream = await self.client.get("/upstream/a/stream")
+        self.assertEqual(await stream.content.readexactly(5), b"first")
+        self.assertEqual((await self.client.get("/upstream/b/chat")).status, 504)
+        self.release.set()
+        await stream.read()
+        self.assertNotIn("/upstream/b/health", self.calls)
+        self.assertEqual((await self.client.get("/upstream/b/chat")).status, 200)
+
+
+class GatewayConfigTest(unittest.TestCase):
+    def make_gateway(self, options):
+        config = {
+            "groups": {"heavy": {"members": ["a"]}},
+            "models": {"a": {}},
+            "healthCheckTimeout": 5,
+        }
+        return Gateway(config, dict(options), "key", "http://127.0.0.1", None)
+
+    def test_rejects_invalid_timeouts(self):
+        for name in ("queue_timeout_seconds", "workflow_timeout_seconds"):
+            for value in (0, -1, None, "bad", True, float("nan"), float("inf")):
+                with self.subTest(name=name, value=value):
+                    with self.assertRaisesRegex(ValueError, name):
+                        self.make_gateway({name: value})
+
+    def test_rejects_invalid_workflow_failure_limit(self):
+        for value in (0, -1, 1.5, None, "bad", True):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "workflow_max_failures"):
+                    self.make_gateway({"workflow_max_failures": value})
+
+    def test_accepts_numeric_strings(self):
+        gateway = self.make_gateway(
+            {
+                "queue_timeout_seconds": "30",
+                "workflow_timeout_seconds": "60",
+                "workflow_max_failures": "2",
+            }
+        )
+        self.assertEqual(gateway.queue_timeout, 30)
+        self.assertEqual(gateway.workflow_timeout, 60)
+        self.assertEqual(gateway.workflow_max_failures, 2)
+
