@@ -63,3 +63,24 @@ class GatewayConfigTests(unittest.TestCase):
         self.validator.chmod(0o700)
         self.generate()
         self.assertIn("chat", yaml.safe_load(self.output.read_text())["models"])
+
+    def test_example_timeouts_and_custom_group(self):
+        self.cfg = yaml.safe_load((gateway.REPO_ROOT / "settings.example.yaml").read_text())
+        self.cfg["server"]["bin_dir"] = str(self.root)
+        self.validator.symlink_to("/bin/true")
+        (self.root / "qev").symlink_to("/bin/true")
+        self.generate()
+        config = yaml.safe_load(self.output.read_text())
+        self.assertEqual(set(config["groups"]), {"heavy", "persistent"})
+        for member in config["groups"]["persistent"]["members"]:
+            self.assertEqual(config["models"][member]["ttl"], 1200)
+        self.assertEqual(config["models"]["flux"]["ttl"], 1800)
+
+        self.cfg["groups"]["light"] = {"swap": False, "exclusive": False}
+        self.cfg["groups"]["unused"] = {}
+        self.cfg["models"]["qwen3-reranker-4b"].update(group="light", ttl=600)
+        self.generate()
+        config = yaml.safe_load(self.output.read_text())
+        self.assertEqual(config["groups"]["light"]["members"], ["qwen3-reranker-4b"])
+        self.assertNotIn("unused", config["groups"])
+        self.assertEqual(config["models"]["qwen3-reranker-4b"]["ttl"], 600)

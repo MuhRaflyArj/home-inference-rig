@@ -8,11 +8,10 @@ Connect Obsidian RAG plugins to your `home-inference-rig` gateway using its Open
 | --- | --- |
 | **Base URL** | `${GATEWAY_URL}/v1` (e.g. `http://127.0.0.1:8080/v1` for localhost/SSH tunnel, or `https://<your-gateway-host>/v1`) |
 | **API Key** | Your `SERVER_API_KEY` (export as `OPENAI_API_KEY` if referencing an env var) |
-| **Chat Model (Heavy)** | `qwen3.8-27b` (`32768` context) |
-| **Chat Model (Light)** | `kev-9b-v2` (`16384` context) |
-| **Embedding Model** | `qwen3-vl-embedding-2b` (`8192` context, `light` group) |
+| **Chat Model (Heavy)** | `muse-glimmer-30b` (`32768` context) |
+| **Embedding Model** | `qwen3-vl-embedding-2b` (`8192` context, `persistent` group) |
 
-> Because `qwen3-vl-embedding-2b` and `kev-9b-v2` are in the `light` group, vault indexing and lightweight chat co-reside without evicting `heavy` models.
+> The embedding model runs on the CPU. It can index the vault while the chat model runs on the GPU.
 
 ---
 
@@ -22,7 +21,7 @@ Connect Obsidian RAG plugins to your `home-inference-rig` gateway using its Open
 2. **Add Custom Chat Model:**
    - **Provider:** `3rd party (openai-format)`
    - **Base URL:** `${GATEWAY_URL}/v1`
-   - **Model Name:** `qwen3.8-27b` (or `kev-9b-v2`)
+   - **Model Name:** `muse-glimmer-30b`
    - **API Key:** `<your-SERVER_API_KEY>`
    - **Enable CORS:** Toggle **On** if streaming requests fail with a CORS error (see Electron CORS note below).
 3. **Add Custom Embedding Model:**
@@ -45,7 +44,7 @@ Connect Obsidian RAG plugins to your `home-inference-rig` gateway using its Open
 3. Under **Smart Chat** (if enabled):
    - **Model Platform:** `Custom (OpenAI-compatible)`
    - **Endpoint / Base URL:** `${GATEWAY_URL}/v1` (do not append `/chat/completions`)
-   - **Model Key:** `qwen3.8-27b` (or `kev-9b-v2`)
+   - **Model Key:** `muse-glimmer-30b`
    - **API Key:** `<your-SERVER_API_KEY>`
 
 ---

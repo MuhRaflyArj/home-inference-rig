@@ -51,7 +51,7 @@ It is the central local AI backend that hosts, orchestrates, and serves models a
    ./scripts/checks/healthcheck.sh --full  # Also chains host.sh, gateway.sh, and multimodal.sh
    ./scripts/checks/gateway.sh             # Local loopback, auth, chat/tools/vision, group swap, and GPU/RAM check
    ./scripts/checks/gateway.sh --remote    # Remote ingress auth, chat/tools/vision, and group swap check
-   ./scripts/checks/multimodal.sh          # TTS, light chat, embeddings, co-residency, image generation, and swaps
+   ./scripts/checks/multimodal.sh          # TTS, optional light chat, embeddings, co-residency, image generation, and swaps
    ./scripts/checks/multimodal.sh --remote # Remote multimodal verification
    ./scripts/checks/stt.sh                  # STT transcription, word timestamps, auth rejection
    ```
@@ -61,10 +61,23 @@ It is the central local AI backend that hosts, orchestrates, and serves models a
 `settings.yaml` is the single source of truth for non-secret configuration (secrets such as `SERVER_API_KEY` and optional `HF_TOKEN` live in `.env`, never in `settings.yaml`).
 
 - **`server`**: Loopback bind address (`gateway_listen`), client URL (`base_url`), binary directory (`bin_dir`), model storage path (`models_dir`), and Linux `tmpfs` target (`ram_cache_dir`).
-- **`gateway`**: Model startup timeout (`health_check_timeout`) and idle unload timeout (`model_ttl`).
-- **`groups`**: VRAM swapping policies (`heavy` uses `swap: true, exclusive: true`; `light` uses `swap: false, exclusive: false`; `persistent` uses `swap: false, exclusive: false, persistent: true` so lightweight CPU/RAM models stay warm and are never evicted by `heavy` swaps).
+- **`gateway`** sets the startup timeout (`health_check_timeout`) and default idle timeout (`model_ttl`, 1800 seconds). A model's own `ttl` takes precedence.
+- **`groups`** controls which models can run together. The example loads one `heavy` model at a time. Switching heavy models leaves the `persistent` CPU models running.
 - **`models`**: Enable/disable models (`enabled: true | false`), adjust context window / GPU layers / Jinja tool calling, or add your own GGUF entries.
 - **`defaults`**: Default model IDs used by verification checks and client integrations (`chat_model`, `vision_model`, `embedding_model`, `reranker_model`, `decision_model`, `tts_model`, `stt_model`, `image_model`).
+
+The example loads embeddings, reranking and CPU transcription on demand. Each unloads after 1200 idle seconds (20 minutes). To use 10 minutes, set `ttl: 600` on the model, next to `group`. Set `ttl: 0` to disable idle unloading. Existing installations keep their current settings until you edit `settings.yaml`.
+
+For a custom group, add an entry under `groups` and assign at least one enabled model to it. The generator omits empty groups. For example:
+
+```yaml
+groups:
+  light:
+    swap: false
+    exclusive: false
+```
+
+A light model can start while a heavy model runs. Starting an exclusive heavy model can evict the light model. Test both orders before sharing GPU memory.
 
 Apply changes by regenerating the gateway config and restarting the service:
 ```bash
@@ -107,7 +120,7 @@ Configure a client machine (laptop or workstation) to connect over localhost, an
 2. Verify environment exports, `/v1/models`, `/v1/embeddings`, and `/v1/chat/completions` tool calling:
    ```bash
    ./scripts/checks/client.sh
-   ./scripts/checks/client.sh --url http://127.0.0.1:8080 --model qwen3.8-27b --embedding-model qwen3-vl-embedding-2b
+   ./scripts/checks/client.sh --url http://127.0.0.1:8080 --model qwen4-35b --embedding-model qwen3-vl-embedding-2b
    ```
    When run outside a configured repo (without `settings.yaml`), `scripts/checks/client.sh` auto-detects embedding and chat models from `/v1/models` unless overridden via `--model` / `--embedding-model`.
 

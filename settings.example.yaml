@@ -13,9 +13,6 @@ groups:
   heavy:
     swap: true
     exclusive: true
-  light:
-    swap: false
-    exclusive: false
   persistent:
     swap: false
     exclusive: false
@@ -70,12 +67,13 @@ models:
       ple_io: "direct"
       vram_reserve_mib: 512
 
-  # Always-warm CPU/RAM persistent tier (never evicted by heavy GPU swaps)
+  # CPU models load on demand and survive GPU swaps. Set ttl to 600 for 10 idle minutes.
   qwen3-vl-embedding-2b:
     enabled: true
     profile: "embeddings"
     engine: "llama-server"
     group: "persistent"
+    ttl: 1200
     cache_mode: "ram"
     source:
       repo: "mradermacher/Qwen3-VL-Embedding-2B-GGUF"
@@ -98,6 +96,7 @@ models:
     profile: "reranker"
     engine: "llama-server"
     group: "persistent"
+    ttl: 1200
     cache_mode: "ram"
     source:
       repo: "Voodisss/Qwen3-Reranker-4B-GGUF-llama_cpp"
@@ -114,6 +113,7 @@ models:
     profile: "stt"
     engine: "faster-whisper"
     group: "persistent"
+    ttl: 1200
     cache_mode: "disk"
     source:
       repo: "mobiuslabsgmbh/faster-whisper-large-v3-turbo"

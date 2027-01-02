@@ -41,7 +41,7 @@ curl -H "Authorization: Bearer $SERVER_API_KEY" \
 Because `comfyui` belongs to `group: "heavy"` (`swap: true`, `exclusive: true`):
 - Requesting `/upstream/comfyui/...` automatically evicts any active heavy LLM (`basalt` / `llama-server`) or `sd-server` before starting ComfyUI.
 - Requesting a heavy LLM afterwards (or hitting `gateway.model_ttl`) cleanly shuts ComfyUI down and frees VRAM.
-- `persistent` CPU/RAM models (embeddings, reranker, CPU STT) stay warm throughout.
+- `persistent` CPU/RAM models (embeddings, reranker, CPU STT) survive GPU swaps. Each unloads after its own idle timeout.
 
 ## Verification
 
