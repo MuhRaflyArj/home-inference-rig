@@ -318,7 +318,7 @@ def build_whisper_cmd(cfg: dict, model: dict, use_ram: bool, base_dir: str) -> s
 
 def build_model_entry(cfg: dict, name: str, model: dict, default_ttl: int) -> dict:
     use_ram = model.get("cache_mode", "disk") == "ram" and platform.system() != "Darwin"
-    base_dir = runtime_path(cfg["server"]["ram_cache_dir"] if use_ram else cfg["server"]["models_dir"])
+    base_dir = runtime_path(cfg["server"]["ram_cache_dir"]) + "/hir" if use_ram else runtime_path(cfg["server"]["models_dir"])
     engine = model.get("engine")
     ttl = int(model.get("ttl", default_ttl))
 

@@ -77,7 +77,7 @@ Apply changes by regenerating the gateway config and restarting the service:
 Each model in `settings.yaml` configures its own `cache_mode`:
 
 - **`disk`**: Loads weights directly from `server.models_dir` with mmap disabled (`--load-mode none`). Recommended for HDDs, low-RAM hosts, or macOS.
-- **`ram` (Linux opt-in)**: Loads weights from `server.ram_cache_dir` (a Linux `tmpfs` mount) with mmap enabled for faster swaps. Run `./scripts/install/ram_cache.sh` to mount `tmpfs` and sync enabled `cache_mode: ram` models (supports `--mount-only`, `--sync-only`, and `--dry-run`). On macOS or when no models use `ram`, it exits `0` as a fast no-op.
+- **`ram` (Linux opt-in)**: Loads weights from the `hir/` subdirectory of `server.ram_cache_dir` (a Linux `tmpfs` mount) with mmap enabled for faster swaps. Run `./scripts/install/ram_cache.sh` to mount `tmpfs` and sync enabled `cache_mode: ram` models (supports `--mount-only`, `--sync-only`, and `--dry-run`). On macOS it does nothing. Linux removes only previously tracked copies when you disable RAM models. After upgrading, regenerate the gateway config and sync the cache before restarting. Older copies outside `hir/` remain until you remove them or reboot.
 
 ## Remote Access Options
 

@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import argparse
 import errno
+import json
 import os
 import platform
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 import yaml
@@ -62,6 +64,8 @@ def collect_ram_files(cfg: dict, models_dir: Path, ram_cache_dir: Path) -> list[
             
             for filename in src["files"]:
                 dest = ram_cache_dir / subdir / filename
+                if not dest.is_relative_to(ram_cache_dir) or ".." in dest.parts:
+                    raise SystemExit(f"[ram-cache] Invalid cache path: {dest}")
 
                 if dest not in seen:
                     seen.add(dest)
@@ -114,9 +118,9 @@ def ensure_mounted(ram_cache_dir: Path, dry_run: bool) -> None:
 
     print(f"[ram-cache] Mounted tmpfs at {ram_cache_dir} ({opts})")
 
-def sync_file(src: Path, dst: Path, ram_cache_dir: Path, dry_run: bool, mounted: bool) -> None:
+def sync_file(src: Path, dst: Path, ram_cache_dir: Path, dry_run: bool) -> None:
     src_stat = src.stat()
-    if mounted and dst.is_file():
+    if dst.is_file():
         dst_stat = dst.stat()
 
         if dst_stat.st_size == src_stat.st_size and dst_stat.st_mtime_ns == src_stat.st_mtime_ns:
@@ -129,14 +133,17 @@ def sync_file(src: Path, dst: Path, ram_cache_dir: Path, dry_run: bool, mounted:
         return
 
     print(f"[ram-cache] copying: {dst.relative_to(ram_cache_dir)}")
-    tmp = dst.with_name(f".{dst.name}.tmp")
+    tmp = None
 
     try:
         dst.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=dst.parent, delete=False) as f:
+            tmp = Path(f.name)
         shutil.copy2(src, tmp)
         os.replace(tmp, dst)
     except OSError as exc:
-        tmp.unlink(missing_ok=True)
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
         if exc.errno == errno.ENOSPC:
             raise SystemExit(
                 f"[ram-cache] ERROR: out of RAM (ENOSPC) while syncing {dst.relative_to(ram_cache_dir)} "
@@ -145,30 +152,70 @@ def sync_file(src: Path, dst: Path, ram_cache_dir: Path, dry_run: bool, mounted:
 
         raise SystemExit(f"[ram-cache] ERROR: failed to copy {src} -> {dst}: {exc.strerror or exc}") from None
 
-def prune_stale(ram_cache_dir: Path, expected: set[Path], dry_run: bool):
-    if not ram_cache_dir.is_dir():
+def identity(path: Path) -> list[int]:
+    stat = path.stat()
+    return [stat.st_ino, stat.st_ctime_ns]
+
+
+def load_manifest(manifest: Path) -> dict[str, list[int]]:
+    if not manifest.exists():
+        return {}
+    try:
+        owned = json.loads(manifest.read_text())
+    except (OSError, json.JSONDecodeError) as exc:
+        raise SystemExit(f"[ram-cache] ERROR: invalid manifest {manifest}: {exc}") from None
+    if not isinstance(owned, dict) or any(
+        not isinstance(name, str)
+        or not isinstance(identity_value, list)
+        or len(identity_value) != 2
+        or any(not isinstance(part, int) for part in identity_value)
+        for name, identity_value in owned.items()
+    ):
+        raise SystemExit(f"[ram-cache] ERROR: invalid manifest format: {manifest}")
+    return owned
+
+
+def sync_cache(root: Path, files: list[tuple[Path, Path]], dry_run: bool) -> None:
+    """Only touch files we copied. Leave legacy files and user replacements alone."""
+    manifest = root / ".hir-files.json"
+    if root.is_symlink() or manifest.is_symlink():
+        raise SystemExit(f"[ram-cache] Refusing symlink at {root} or {manifest}")
+    owned = load_manifest(manifest)
+    expected = {dst for _, dst in files}
+
+    for path in expected | {root / name for name in owned}:
+        if path == manifest or not path.is_relative_to(root) or path.resolve() != path:
+            raise SystemExit(f"[ram-cache] Invalid managed path: {path}")
+        if not path.exists():
+            continue
+        name = str(path.relative_to(root))
+        if owned.get(name) != identity(path):
+            if path in expected:
+                raise SystemExit(f"[ram-cache] Refusing to overwrite unmanaged file: {path}")
+            continue
+        if path not in expected:
+            if dry_run:
+                print(f"[ram-cache] [dry-run] would prune: {name}")
+            else:
+                path.unlink()
+                print(f"[ram-cache] pruned: {name}")
+
+    if dry_run:
+        for src, dst in files:
+            sync_file(src, dst, root, True)
         return
 
-    for root, dirs, files in os.walk(ram_cache_dir, topdown=False):
-        root_path = Path(root)
-
-        for name in files:
-            path = root_path / name
-
-            if path not in expected:
-                if dry_run:
-                    print(f"[ram-cache] [dry-run] would prune: {path.relative_to(ram_cache_dir)}")
-                else:
-                    path.unlink()
-                    print(f"[ram-cache] pruned: {path.relative_to(ram_cache_dir)}")
-
-        for name in dirs:
-            dir_path = root_path / name
-            if not dry_run:
-                try:
-                    dir_path.rmdir()
-                except OSError:
-                    pass
+    try:
+        for src, dst in files:
+            sync_file(src, dst, root, False)
+    finally:
+        # Remember completed copies even if a later model runs out of RAM.
+        if root.is_dir():
+            current = {str(p.relative_to(root)): identity(p) for p in expected if p.is_file()}
+            with tempfile.TemporaryDirectory(dir=root) as staging:
+                candidate = Path(staging) / "manifest"
+                candidate.write_text(json.dumps(current))
+                candidate.replace(manifest)
 
 def main():
     if platform.system() == "Darwin":
@@ -183,10 +230,11 @@ def main():
     models_dir = Path(cfg["server"]["models_dir"]).expanduser().resolve()
     ram_cache_dir = Path(cfg["server"]["ram_cache_dir"]).expanduser().resolve()
 
-    files = collect_ram_files(cfg, models_dir, ram_cache_dir)
+    root = ram_cache_dir / "hir"
+    files = collect_ram_files(cfg, models_dir, root)
     if not files and not args.mount_only:
         if is_tmpfs_mounted(ram_cache_dir):
-            prune_stale(ram_cache_dir, set(), args.dry_run)
+            sync_cache(root, [], args.dry_run)
             print("[ram-cache] No enabled models use cache_mode: ram; pruned stale tmpfs files.")
         else:
             print("[ram-cache] No enabled models use cache_mode: ram; nothing to do.")
@@ -213,13 +261,9 @@ def main():
     if args.mount_only:
         return
 
-    mounted = is_tmpfs_mounted(ram_cache_dir)
-    if mounted:
-        expected = {dst for _, dst in files}
-        prune_stale(ram_cache_dir, expected, args.dry_run)
-
-    for src, dst in files:
-        sync_file(src, dst, ram_cache_dir, args.dry_run, mounted)
+    if not args.dry_run and not is_tmpfs_mounted(ram_cache_dir):
+        raise SystemExit(f"[ram-cache] ERROR: {ram_cache_dir} is not mounted as tmpfs")
+    sync_cache(root, files, args.dry_run)
 
 if __name__ == "__main__":
     main()
