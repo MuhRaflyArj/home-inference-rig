@@ -8,6 +8,7 @@ import asyncio
 import hmac
 import json
 import logging
+import math
 import os
 import secrets
 import socket
@@ -24,6 +25,7 @@ from fair_queue import FairQueue, QueueFull
 ROOT = Path(__file__).resolve().parents[2]
 LOG = logging.getLogger("hir")
 STATUS_PATHS = {"/health", "/v1/models", "/models", "/running", "/metrics"}
+COMFY_READ_PREFIXES = ("/history", "/view", "/queue", "/system_stats", "/object_info")
 HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
        "te", "trailer", "transfer-encoding", "upgrade", "host", "content-length"}
 
@@ -31,6 +33,20 @@ HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
 def headers_for_proxy(headers):
     excluded = HOP.union(v.strip().lower() for v in headers.get("Connection", "").split(","))
     return {k: v for k, v in headers.items() if k.lower() not in excluded}
+
+
+def comfy_relative_path(path):
+    if path.startswith("/comfyui/"):
+        return "/" + path.removeprefix("/comfyui/")
+    if not path.startswith("/upstream/"):
+        return path
+    parts = path.split("/", 4)
+    if len(parts) < 4:
+        return ""
+    suffix = "/" + parts[3]
+    if len(parts) == 5:
+        suffix += "/" + parts[4]
+    return suffix
 
 
 def requested_model(request, body, aliases):
@@ -68,9 +84,17 @@ class Gateway:
                         for alias in [name, *m.get("aliases", [])]}
         self.heavy = set(config["groups"].get("heavy", {}).get("members", []))
         self.queue_timeout = options.pop("queue_timeout_seconds", 900)
+        self.workflow_timeout = float(options.pop("workflow_timeout_seconds", 3600))
+        self.workflow_max_failures = int(options.pop("workflow_max_failures", 12))
+        if not math.isfinite(self.workflow_timeout) or self.workflow_timeout <= 0:
+            raise ValueError("workflow_timeout_seconds must be positive and finite")
+        if self.workflow_max_failures < 1:
+            raise ValueError("workflow_max_failures must be positive")
         self.queue = FairQueue(**options)
         self.workflow = None
         self.workflow_model = None
+        self.workflow_poll_interval = 0.5
+        self.workflow_retry_interval = 5.0
         self.load_timeout = config["healthCheckTimeout"] + 10
 
     async def handle(self, request):
@@ -93,11 +117,17 @@ class Gateway:
                 raise web.HTTPBadRequest(text="Missing or unknown model")
             if model not in self.heavy:
                 return await self.forward(request, body)
-            path = request.path
-            if model == self.workflow_model and (
-                request.method == "GET" or path.endswith(("/interrupt", "/queue"))
-            ):
-                return await self.forward(request, body)
+            if model == self.workflow_model and model == self.aliases.get("comfyui"):
+                relative = comfy_relative_path(request.path)
+                if request.method == "GET" and any(
+                    relative == prefix or relative.startswith(prefix + "/")
+                    for prefix in COMFY_READ_PREFIXES
+                ):
+                    return await self.forward(request, body)
+                if relative == "/interrupt" and request.method == "POST":
+                    return await self.forward(request, body)
+                if relative == "/queue" and request.method in {"POST", "DELETE"}:
+                    return await self.forward(request, body)
             return await self.run_heavy(request, body, model)
         except QueueFull as exc:
             raise web.HTTPTooManyRequests(headers={"Retry-After": "5"}) from exc
@@ -140,17 +170,43 @@ class Gateway:
             # ComfyUI moves a prompt atomically from pending to running. Both
             # lists empty also covers errors and prompts cancelled before start.
             url = f"{self.backend}/upstream/{model}/queue"
+            deadline = time.monotonic() + self.workflow_timeout
+            failures = 0
             while True:
-                await asyncio.sleep(0.5)
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    LOG.error(
+                        "Released %s after workflow tracking exceeded %.0f seconds.",
+                        model,
+                        self.workflow_timeout,
+                    )
+                    return
+                await asyncio.sleep(min(self.workflow_poll_interval, remaining))
                 try:
                     async with self.session.get(url, timeout=10) as resp:
                         resp.raise_for_status()
                         state = await resp.json()
                         if not state["queue_running"] and not state["queue_pending"]:
-                            break
+                            return
+                        failures = 0
                 except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError):
-                    LOG.warning("Cannot confirm %s is idle. Holding GPU and retrying.", model)
-                    await asyncio.sleep(4.5)
+                    failures += 1
+                    if failures >= self.workflow_max_failures:
+                        LOG.error(
+                            "Released %s after %d failed workflow queue checks.",
+                            model,
+                            failures,
+                        )
+                        return
+                    LOG.warning(
+                        "Cannot confirm %s is idle (%d/%d). Holding GPU and retrying.",
+                        model,
+                        failures,
+                        self.workflow_max_failures,
+                    )
+                    remaining = deadline - time.monotonic()
+                    if remaining > 0:
+                        await asyncio.sleep(min(self.workflow_retry_interval, remaining))
 
     async def close(self, app):
         if self.workflow:

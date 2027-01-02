@@ -22,4 +22,4 @@ Run `python -m unittest discover -s tests` with Python 3.11+, aiohttp, PyYAML an
 
 Use the model ID `comfyui` or give the model that alias. Submit jobs over HTTP through `/upstream/comfyui/prompt`. The scheduler returns the prompt receipt immediately and holds the GPU until both the pending and running queues are empty. A disconnect after submission does not release the GPU. Status, history and cancellation calls still work. The backend must expose the standard ComfyUI `/queue` API.
 
-The scheduler checks the queue every half second. If it cannot confirm that ComfyUI is idle, it logs a warning and retries every five seconds. Check backend health before restarting the service. A restart can interrupt an active workflow.
+The scheduler checks the queue every half second. If it cannot confirm that ComfyUI is idle, it logs a warning and retries every five seconds. To avoid holding the GPU indefinitely, tracking releases the slot after 12 consecutive failed checks or after `scheduler.workflow_timeout_seconds` (default 3600 seconds). Both limits are configurable. Check backend health before restarting the service. A restart can interrupt an active workflow.
