@@ -5,6 +5,7 @@ import base64
 import io
 import ipaddress
 import json
+import math
 import platform
 import shutil
 import subprocess
@@ -47,13 +48,31 @@ def load_config() -> dict:
     return yaml.safe_load(stream=SETTINGS_PATH.read_text(encoding="utf-8"))
 
 
+def positive_timeout(value, default: float) -> float:
+    if isinstance(value, bool):
+        return default
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(number) or number <= 0:
+        return default
+    return number
+
+
 def inference_timeout(cfg: dict) -> float:
     """Allow time for a queue wait, a cold start and a complete response."""
-    load = float(cfg.get("gateway", {}).get("health_check_timeout", 600))
-    scheduler = cfg.get("scheduler", {})
-    if not scheduler.get("enabled"):
+    if not isinstance(cfg, dict):
+        cfg = {}
+    gateway = cfg.get("gateway")
+    load = positive_timeout(
+        gateway.get("health_check_timeout", 600) if isinstance(gateway, dict) else 600,
+        600,
+    )
+    scheduler = cfg.get("scheduler")
+    if not isinstance(scheduler, dict) or not scheduler.get("enabled"):
         return load
-    wait = float(scheduler.get("queue_timeout_seconds", 900))
+    wait = positive_timeout(scheduler.get("queue_timeout_seconds", 900), 900)
     return wait + load + 3600 + 100
 
 
