@@ -12,6 +12,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 import check_multimodal
+import gateway
 from check_common import SkipCheck
 
 
@@ -129,6 +130,25 @@ class ImageEditTest(unittest.TestCase):
                     self.artifacts,
                     {"params": {"llm_vision": "projector.gguf"}},
                 )
+
+
+class GatewayVisionParamTest(unittest.TestCase):
+    def test_sd_server_llm_vision_flag(self):
+        cfg = {"server": {"bin_dir": "~/.local/bin", "models_dir": "~/models"}}
+        model = {
+            "params": {
+                "diffusion_model": "image/demo/model.gguf",
+                "llm": "image/demo/llm.gguf",
+                "llm_vision": "image/demo/mmproj.gguf",
+                "vae": "image/demo/vae.safetensors",
+            }
+        }
+        cmd = gateway.build_sd_cmd(cfg, model, False, "${env.HOME}/models")
+        self.assertIn("--llm_vision '${env.HOME}/models/image/demo/mmproj.gguf'", cmd)
+
+        del model["params"]["llm_vision"]
+        cmd = gateway.build_sd_cmd(cfg, model, False, "${env.HOME}/models")
+        self.assertNotIn("--llm_vision", cmd)
 
 
 if __name__ == "__main__":
