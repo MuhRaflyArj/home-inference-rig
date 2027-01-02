@@ -95,6 +95,10 @@ Keep `llama-swap` strictly bound to `127.0.0.1:8080` (never `0.0.0.0`) when conn
 - **Host networking (Linux):** Set `network_mode: host` on the service container that needs gateway access and target `http://127.0.0.1:8080/v1` directly.
 - **Reverse proxy on a loopback-scoped bridge:** Terminate TLS on Caddy/Nginx listening on the Docker bridge IP (never `0.0.0.0`) and proxy to `http://127.0.0.1:8080`.
 
+## GPU scheduling
+
+The full example enables the [fair GPU queue](configs/scheduler.md) for HTTP inference. Existing configurations without a scheduler section continue to run llama-swap directly. Scheduled mode requires `uv`, Python 3.11 or later, and `aiohttp` (resolved by `uv` from the gateway script metadata); set `scheduler.enabled: false` and reinstall the service to return to direct llama-swap mode.
+
 ## Client Setup & Verification
 
 Configure a client machine (laptop or workstation) to connect over localhost, an SSH tunnel, a reverse proxy, or Tailscale Serve:
