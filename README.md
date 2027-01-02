@@ -24,10 +24,6 @@ It is the central local AI backend that hosts, orchestrates, and serves models a
 - **Portable Setup & Verification (`scripts/` & `configs/`):** Idempotent installers, health/smoke-test checks, service templates (`systemd --user` / `launchd`), and client config templates.
 - **Loopback-First Security:** All inference services bind strictly to `127.0.0.1` with API key authentication, delegating remote access to your chosen ingress layer (SSH tunnel, Caddy/Nginx reverse proxy, or Tailscale).
 
-## GPU scheduling
-
-The full example enables the [fair GPU queue](configs/scheduler.md) for HTTP inference. Existing configurations without a scheduler section continue to run llama-swap directly.
-
 ## Server Setup & Verification
 
 1. Copy the example config and secrets file if they do not exist yet:
@@ -98,6 +94,10 @@ Keep `llama-swap` strictly bound to `127.0.0.1:8080` (never `0.0.0.0`) when conn
 - **Recommended — Tailscale Serve HTTPS:** Run `./scripts/ingress/tailscale.sh` and point each container's OpenAI base URL to `https://<host>.<tailnet>.ts.net/v1` with `SERVER_API_KEY`.
 - **Host networking (Linux):** Set `network_mode: host` on the service container that needs gateway access and target `http://127.0.0.1:8080/v1` directly.
 - **Reverse proxy on a loopback-scoped bridge:** Terminate TLS on Caddy/Nginx listening on the Docker bridge IP (never `0.0.0.0`) and proxy to `http://127.0.0.1:8080`.
+
+## GPU scheduling
+
+The full example enables the [fair GPU queue](configs/scheduler.md) for HTTP inference. Existing configurations without a scheduler section continue to run llama-swap directly. Scheduled mode requires `uv`, Python 3.11 or later, and `aiohttp` (resolved by `uv` from the gateway script metadata); set `scheduler.enabled: false` and reinstall the service to return to direct llama-swap mode.
 
 ## Client Setup & Verification
 

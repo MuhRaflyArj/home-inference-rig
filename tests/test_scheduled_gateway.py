@@ -23,8 +23,9 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         from aiohttp import ClientSession
         session = ClientSession(headers={"Authorization": "Bearer private"})
         self.addAsyncCleanup(session.close)
-        config = {"groups": {"heavy": {"members": ["a", "b", "comfyui"]}},
-                  "models": {"a": {"aliases": ["alias"]}, "b": {}, "cpu": {}, "comfyui": {}},
+        config = {"groups": {"heavy": {"members": ["a", "b", "bad", "comfyui"]}},
+                  "models": {"a": {"aliases": ["alias"]}, "b": {}, "bad": {"checkEndpoint": "/fail"},
+                             "cpu": {}, "comfyui": {}},
                   "healthCheckTimeout": 5}
         self.gateway = Gateway(config, {"max_pending_per_model": 1}, "test",
                                str(self.server.make_url("/")).rstrip("/"), session)
@@ -41,6 +42,8 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.calls.append(req.path)
         if req.path == "/running":
             return web.json_response({"running": []})
+        if req.path == "/upstream/bad/fail":
+            return web.Response(status=500, text="load failed")
         if req.path == "/upstream/a/stream":
             response = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
             await response.prepare(req)
@@ -82,3 +85,35 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.calls, [])
         self.assertEqual((await self.client.post("/v1/chat/completions", json={"model": "alias"})).status, 200)
         self.assertIn("/upstream/a/health", self.calls)
+
+    async def test_disconnected_waiter_is_dropped_without_loading(self):
+        stream = await self.client.get("/upstream/a/stream")
+        self.assertEqual(await stream.content.readexactly(5), b"first")
+        waiting = asyncio.create_task(self.client.get("/upstream/b/chat"))
+        async with asyncio.timeout(2):
+            while "b" not in self.gateway.queue._queues:
+                await asyncio.sleep(0.001)
+        waiting.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await waiting
+        async with asyncio.timeout(2):
+            while "b" in self.gateway.queue._queues:
+                await asyncio.sleep(0.001)
+        self.release.set()
+        await stream.read()
+        self.assertNotIn("/upstream/b/health", self.calls)
+
+    async def test_failed_load_releases_the_gpu_slot(self):
+        failed = await self.client.get("/upstream/bad/chat")
+        self.assertEqual(failed.status, 502)
+        self.assertEqual((await self.client.get("/upstream/b/chat")).status, 200)
+        self.assertIn("/upstream/b/health", self.calls)
+
+    async def test_multipart_model_is_routed_through_the_heavy_queue(self):
+        form = FormData()
+        form.add_field("model", "b")
+        form.add_field("image", b"png-bytes", filename="input.png", content_type="image/png")
+        response = await self.client.post("/v1/images/edits", data=form)
+        self.assertEqual(response.status, 200)
+        self.assertIn("/upstream/b/health", self.calls)
+        self.assertIn(b'name="model"', await response.read())

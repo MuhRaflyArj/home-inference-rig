@@ -113,6 +113,18 @@ def gateway_command(bin_dir: Path, listen: str) -> list[str]:
     return [str(bin_dir / "llama-swap"), "-config", str(CONFIG_PATH), "-listen", listen]
 
 
+def systemd_quote(argument: str) -> str:
+    escaped = argument.replace("%", "%%").replace("\\", "\\\\").replace('"', '\\"')
+    if not escaped or any(ch.isspace() or ch in "\"'\\;" for ch in escaped):
+        return f'"{escaped}"'
+    return escaped
+
+
+def systemd_command(command: list[str]) -> str:
+    """Quote an ExecStart command using systemd syntax, not shell syntax."""
+    return " ".join(systemd_quote(argument) for argument in command)
+
+
 def install_linux(cfg: dict, bin_dir: Path, ram_cache_dir: Path, listen: str, port: int):
     uses_ram = any(m.get("enabled") and m.get("cache_mode") == "ram" for m in cfg.get("models", {}).values())
     if uses_ram:
@@ -128,7 +140,7 @@ def install_linux(cfg: dict, bin_dir: Path, ram_cache_dir: Path, listen: str, po
                 "REPO_ROOT": str(REPO_ROOT),
                 "ENV_FILE": str(ENV_PATH),
                 "BIN_DIR": str(bin_dir),
-                "COMMAND": shlex.join(gateway_command(bin_dir, listen)),
+                "COMMAND": systemd_command(gateway_command(bin_dir, listen)),
             },
         ),
         encoding="utf-8",
