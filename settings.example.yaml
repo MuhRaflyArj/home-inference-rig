@@ -9,6 +9,15 @@ gateway:
   health_check_timeout: 600
   model_ttl: 1800
 
+# Use direct llama-swap mode by setting enabled to false and reinstalling services.
+scheduler:
+  enabled: true
+  time_slice_seconds: 30
+  max_wait_seconds: 120
+  max_pending_per_model: 32
+  max_deficit_seconds: 120
+  queue_timeout_seconds: 900
+
 groups:
   heavy:
     swap: true

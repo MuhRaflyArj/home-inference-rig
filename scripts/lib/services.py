@@ -100,6 +100,31 @@ def ensure_ram_mount_unit(ram_cache_dir: Path) -> None:
     print(f"[services] Enabled persistent tmpfs mount {unit_name} at {ram_cache_dir}")
 
 
+def gateway_command(bin_dir: Path, listen: str) -> list[str]:
+    if load_config().get("scheduler", {}).get("enabled", False):
+        uv = shutil.which("uv")
+        if not uv:
+            raise SystemExit("[services] uv required for scheduling")
+        script = str(REPO_ROOT / "scripts/lib/scheduled_gateway.py")
+        command = [uv, "run", "--script", script]
+        # Resolve the environment before replacing a working service.
+        subprocess.run([uv, "sync", "--script", script], check=True)
+        return command
+    return [str(bin_dir / "llama-swap"), "-config", str(CONFIG_PATH), "-listen", listen]
+
+
+def systemd_quote(argument: str) -> str:
+    escaped = argument.replace("%", "%%").replace("\\", "\\\\").replace('"', '\\"')
+    if not escaped or any(ch.isspace() or ch in "\"'\\;" for ch in escaped):
+        return f'"{escaped}"'
+    return escaped
+
+
+def systemd_command(command: list[str]) -> str:
+    """Quote an ExecStart command using systemd syntax, not shell syntax."""
+    return " ".join(systemd_quote(argument) for argument in command)
+
+
 def install_linux(cfg: dict, bin_dir: Path, ram_cache_dir: Path, listen: str, port: int):
     uses_ram = any(m.get("enabled") and m.get("cache_mode") == "ram" for m in cfg.get("models", {}).values())
     if uses_ram:
@@ -115,8 +140,7 @@ def install_linux(cfg: dict, bin_dir: Path, ram_cache_dir: Path, listen: str, po
                 "REPO_ROOT": str(REPO_ROOT),
                 "ENV_FILE": str(ENV_PATH),
                 "BIN_DIR": str(bin_dir),
-                "CONFIG_PATH": str(CONFIG_PATH),
-                "GATEWAY_LISTEN": listen,
+                "COMMAND": systemd_command(gateway_command(bin_dir, listen)),
             },
         ),
         encoding="utf-8",
@@ -154,9 +178,7 @@ def install_macos(bin_dir: Path, listen: str, port: int):
     launch_cmd = (
         f"set -a && . {shlex.quote(str(ENV_PATH))} && set +a && "
         f"{shlex.quote(str(ram_cache_script))} --sync-only && "
-        f"exec {shlex.quote(str(bin_dir / 'llama-swap'))} "
-        f"-config {shlex.quote(str(CONFIG_PATH))} "
-        f"-listen {shlex.quote(listen)}"
+        f"exec {shlex.join(gateway_command(bin_dir, listen))}"
     )
 
     plist.write_text(

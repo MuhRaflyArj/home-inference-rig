@@ -16,6 +16,7 @@ import sys
 import yaml
 
 from check_common import (
+    inference_timeout,
     SETTINGS_PATH,
     check_embeddings,
     check_tool_calling,
@@ -95,7 +96,7 @@ def main() -> None:
     except ValueError as err:
         raise SystemExit(f"[check] ERROR: {err}")
 
-    timeout = float((cfg or {}).get("gateway", {}).get("health_check_timeout", 600))
+    timeout = inference_timeout(cfg or {})
     short_timeout = min(timeout, 30.0)
     models_cfg = (cfg or {}).get("models", {})
     expected_models = [mid for mid, m in models_cfg.items() if m.get("enabled")] if cfg else []
