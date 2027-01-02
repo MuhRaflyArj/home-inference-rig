@@ -19,9 +19,11 @@ import subprocess
 import sys
 import tempfile
 import urllib.error
+import urllib.request
+import uuid
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from check_common import (
     REPO_ROOT,
@@ -179,6 +181,97 @@ def check_image_gen(
     return f"{model} -> PNG {w}x{h} ({len(img_bytes)} bytes)"
 
 
+def make_edit_fixture() -> bytes:
+    """Build a deterministic red circle on a white background for edit checks."""
+    w, h = EXPECTED_IMAGE_SIZE
+    image = Image.new("RGB", (w, h), "white")
+    margin_x = w // 4
+    margin_y = h // 4
+    ImageDraw.Draw(image).ellipse(
+        (margin_x, margin_y, w - margin_x, h - margin_y),
+        fill=(220, 30, 30),
+    )
+    buf = io.BytesIO()
+    image.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def check_image_edit(
+    base_url: str,
+    api_key: str,
+    timeout: float,
+    model: str | None,
+    artifacts_dir: Path,
+    model_cfg: dict | None = None,
+) -> str:
+    if not model:
+        raise SkipCheck("defaults.image_edit_model or defaults.image_model is missing or disabled in settings.yaml")
+    if model_cfg is not None and not (model_cfg.get("params") or {}).get("llm_vision"):
+        raise SkipCheck(f"{model} has no params.llm_vision; configure an edit-capable model in defaults.image_edit_model")
+
+    w, h = EXPECTED_IMAGE_SIZE
+    src_bytes = make_edit_fixture()
+
+    boundary = f"----image-edit-check-{uuid.uuid4().hex}"
+    fields = {
+        "model": model,
+        "prompt": "change the red circle to a blue square on a solid white background",
+        "size": f"{w}x{h}",
+        "n": "1",
+        "response_format": "b64_json",
+    }
+    body = bytearray()
+    for key, value in fields.items():
+        body += f"--{boundary}\r\n".encode()
+        body += f'Content-Disposition: form-data; name="{key}"\r\n\r\n'.encode()
+        body += f"{value}\r\n".encode()
+    body += f"--{boundary}\r\n".encode()
+    body += b'Content-Disposition: form-data; name="image[]"; filename="input.png"\r\n'
+    body += b"Content-Type: image/png\r\n\r\n"
+    body += src_bytes
+    body += f"\r\n--{boundary}--\r\n".encode()
+
+    req = urllib.request.Request(
+        f"{base_url}/v1/images/edits",
+        data=bytes(body),
+        headers={
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "Accept": "application/json",
+            "Authorization": f"Bearer {api_key}",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            status, raw = resp.status, resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as err:
+        status, raw = err.code, err.read().decode("utf-8", errors="replace")
+
+    if status != 200:
+        raise RuntimeError(f"{model} /v1/images/edits returned HTTP {status}: {raw[:160]}")
+
+    items = json.loads(raw).get("data") or []
+    b64_data = items[0].get("b64_json") if items else None
+    if not b64_data:
+        raise RuntimeError(f"{model} /v1/images/edits response missing data[0].b64_json")
+
+    img_bytes = base64.b64decode(b64_data)
+    png_path = artifacts_dir / "image-edit-check.png"
+    png_path.write_bytes(img_bytes)
+
+    with Image.open(io.BytesIO(img_bytes)) as img:
+        img_format = img.format
+        img_size = img.size
+        img.load()
+
+    if img_format != "PNG":
+        raise RuntimeError(f"expected PNG image, got {img_format!r}")
+    if img_size != EXPECTED_IMAGE_SIZE:
+        raise RuntimeError(f"expected {w}x{h}, got {img_size[0]}x{img_size[1]}")
+
+    return f"{model} -> edited PNG {w}x{h} ({len(img_bytes)} bytes)"
+
+
 def probe_model(
     base_url: str,
     api_key: str,
@@ -218,6 +311,7 @@ def main() -> None:
     tts_model = enabled_default(cfg, "tts_model")
     stt_model = enabled_default(cfg, "stt_model")
     image_model = enabled_default(cfg, "image_model")
+    image_edit_model = enabled_default(cfg, "image_edit_model")
     embedding_model = enabled_default(cfg, "embedding_model")
     reranker_model = enabled_default(cfg, "reranker_model")
     decision_model = enabled_default(cfg, "decision_model")
@@ -234,6 +328,7 @@ def main() -> None:
         tts_model,
         stt_model,
         image_model,
+        image_edit_model,
         embedding_model,
         reranker_model,
         decision_model,
@@ -316,6 +411,19 @@ def main() -> None:
         )
 
         image_loaded = run_check(results, "image-gen", lambda: check_image_gen(base_url, api_key, timeout, image_model, artifacts_dir))
+        edit_model = image_edit_model or image_model
+        run_check(
+            results,
+            "image-edit",
+            lambda: check_image_edit(
+                base_url,
+                api_key,
+                timeout,
+                edit_model,
+                artifacts_dir,
+                models_cfg.get(edit_model, {}) if edit_model else {},
+            ),
+        )
         prior_light = [m for m in loaded_non_heavy if m != image_model]
         run_check(
             results,
