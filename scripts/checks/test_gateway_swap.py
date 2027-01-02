@@ -4,6 +4,8 @@ uv run --with pyyaml --with python-dotenv --with pillow python scripts/checks/te
 """
 import os
 import shlex
+import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -33,6 +35,8 @@ class Backend(BaseHTTPRequestHandler):
 
 
 def test_swap():
+    llama_swap = shutil.which("llama-swap")
+    assert llama_swap, "llama-swap not found on PATH; run scripts/install/core.sh first"
     cfg = yaml.safe_load((gateway.REPO_ROOT / "settings.example.yaml").read_text())
     chat = cfg["defaults"]["chat_model"]
     decision = cfg["defaults"]["decision_model"]
@@ -41,6 +45,7 @@ def test_swap():
         root = Path(tmp)
         cfg["server"]["bin_dir"] = tmp
         (root / "qev").symlink_to(sys.executable)
+        (root / "llama-swap").symlink_to(llama_swap)
         config = root / "generated.yaml"
         with patch.multiple(gateway, REPO_ROOT=root, ENV_PATH=root / ".env", OUTPUT_PATH=config), \
                 patch.object(gateway, "load_config", return_value=cfg):
@@ -63,7 +68,11 @@ def test_swap():
             with urllib.request.urlopen(req, timeout=15) as response:
                 return int(response.read())
 
-        proc = subprocess.Popen(["llama-swap", "-config", str(config), "-listen", address], cwd=root)
+        proc = subprocess.Popen(
+            [llama_swap, "-config", str(config), "-listen", address],
+            cwd=root,
+            start_new_session=True,
+        )
         try:
             for _ in range(100):
                 try:
@@ -93,8 +102,19 @@ def test_swap():
             print(check_group_swap(url, "test-key", 2, chat, [decision, cpu], cfg["models"], cfg["groups"]))
             assert send(cpu) == pid
         finally:
-            proc.terminate()
-            proc.wait(timeout=10)
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                pass
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.wait()
 
 
 if __name__ == "__main__":
