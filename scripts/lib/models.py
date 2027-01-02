@@ -170,13 +170,13 @@ def check_prerequisites(cfg: dict, matched: list[dict], env_path: Path) -> None:
             continue
         binary = Path(cfg["server"]["bin_dir"]).expanduser() / model["engine"]
         if not binary.is_file() or not os.access(binary, os.X_OK):
-            raise SystemExit(f"[models] Missing executable {binary}. See README or use settings.chat.yaml.")
+            raise SystemExit(f"[models] Missing executable {binary}. See README.md.")
         if model["engine"] == "basalt" and is_local_model(model):
             params = model["params"]
             path = (Path(params["model_path"]).expanduser() if params.get("model_path")
                     else Path(cfg["server"]["models_dir"]).expanduser() / params["model_file"])
             if not path.is_file() or not path.stat().st_size:
-                raise SystemExit(f"[models] Missing local Basalt weights: {path}. See README or use settings.chat.yaml.")
+                raise SystemExit(f"[models] Missing local Basalt weights: {path}. See README.md.")
 
 
 def main() -> None:
