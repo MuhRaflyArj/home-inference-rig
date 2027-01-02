@@ -79,7 +79,7 @@ if [[ "$OS" == "linux" ]]; then
     fi
     if ! grep -qiE '(^|[/[:space:]])lib(cuda|cublas|cudart)[^[:space:]]*\.so' <<<"$ldd_out"; then
       ggml_lib="$(echo "$ldd_out" | awk '$1 ~ /libggml-cuda/ && $2 == "=>" && $3 ~ /^\// {print $3; exit}')"
-      if [[ -n "$ggml_lib" ]] && [[ -f "$ggml_lib" ]] && ldd "$ggml_lib" 2>/dev/null | grep -qiE '(^|[/[:space:]])lib(cuda|cublas|cudart)[^[:space:]]*\.so'; then
+      if [[ -n "$ggml_lib" ]] && [[ -f "$ggml_lib" ]] && ldd "$ggml_lib" 2>/dev/null | grep -iE '(^|[/[:space:]])lib(cuda|cublas|cudart)[^[:space:]]*\.so' >/dev/null; then
         echo "$bin links CUDA via $ggml_lib"
       else
         die "$bin ($bin_path) is not linked against CUDA/cuBLAS (CPU-only build?)"
@@ -108,7 +108,7 @@ else
             dep="$(dirname "$bin_path")/${dylib#@*/}" ;;
         esac
         [[ -f "$dep" ]] || continue
-        if otool -L "$dep" 2>/dev/null | grep -qiE 'Frameworks/Metal(\.framework|$)|(^|[/[:space:]])libMetal|libggml-metal'; then
+        if otool -L "$dep" 2>/dev/null | grep -iE 'Frameworks/Metal(\.framework|$)|(^|[/[:space:]])libMetal|libggml-metal' >/dev/null; then
           metal_link=true
           break
         fi
