@@ -35,6 +35,23 @@ class CacheTest(unittest.TestCase):
                 sync_cache(root, [(source, root / "link/other")], False)
             self.assertEqual(source.read_text(), "other")
 
+    def test_rejects_malformed_manifest_without_touching_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            mount = Path(tmp).resolve()
+            root = mount / "hir"
+            root.mkdir()
+            source = mount / "other"
+            source.write_text("other")
+            target = root / "copied"
+            sync_cache(root, [(source, target)], False)
+            manifest = root / ".hir-files.json"
+            for bad in ("{", "[]", '{"copied": "bad"}', '{"copied": [1, "x"]}'):
+                manifest.write_text(bad)
+                with self.assertRaisesRegex(SystemExit, "manifest"):
+                    sync_cache(root, [], False)
+                self.assertTrue(target.exists())
+                self.assertEqual(source.read_text(), "other")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -157,12 +157,30 @@ def identity(path: Path) -> list[int]:
     return [stat.st_ino, stat.st_ctime_ns]
 
 
+def load_manifest(manifest: Path) -> dict[str, list[int]]:
+    if not manifest.exists():
+        return {}
+    try:
+        owned = json.loads(manifest.read_text())
+    except (OSError, json.JSONDecodeError) as exc:
+        raise SystemExit(f"[ram-cache] ERROR: invalid manifest {manifest}: {exc}") from None
+    if not isinstance(owned, dict) or any(
+        not isinstance(name, str)
+        or not isinstance(identity_value, list)
+        or len(identity_value) != 2
+        or any(not isinstance(part, int) for part in identity_value)
+        for name, identity_value in owned.items()
+    ):
+        raise SystemExit(f"[ram-cache] ERROR: invalid manifest format: {manifest}")
+    return owned
+
+
 def sync_cache(root: Path, files: list[tuple[Path, Path]], dry_run: bool) -> None:
     """Only touch files we copied. Leave legacy files and user replacements alone."""
     manifest = root / ".hir-files.json"
     if root.is_symlink() or manifest.is_symlink():
         raise SystemExit(f"[ram-cache] Refusing symlink at {root} or {manifest}")
-    owned = json.loads(manifest.read_text()) if manifest.exists() else {}
+    owned = load_manifest(manifest)
     expected = {dst for _, dst in files}
 
     for path in expected | {root / name for name in owned}:
