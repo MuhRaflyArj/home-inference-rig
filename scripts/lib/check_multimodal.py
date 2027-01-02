@@ -23,7 +23,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from check_common import (
     REPO_ROOT,
@@ -181,24 +181,36 @@ def check_image_gen(
     return f"{model} -> PNG {w}x{h} ({len(img_bytes)} bytes)"
 
 
+def make_edit_fixture() -> bytes:
+    """Build a deterministic red circle on a white background for edit checks."""
+    w, h = EXPECTED_IMAGE_SIZE
+    image = Image.new("RGB", (w, h), "white")
+    margin_x = w // 4
+    margin_y = h // 4
+    ImageDraw.Draw(image).ellipse(
+        (margin_x, margin_y, w - margin_x, h - margin_y),
+        fill=(220, 30, 30),
+    )
+    buf = io.BytesIO()
+    image.save(buf, format="PNG")
+    return buf.getvalue()
+
+
 def check_image_edit(
     base_url: str,
     api_key: str,
     timeout: float,
     model: str | None,
     artifacts_dir: Path,
+    model_cfg: dict | None = None,
 ) -> str:
     if not model:
-        raise SkipCheck("defaults.image_model is missing or disabled in settings.yaml")
+        raise SkipCheck("defaults.image_edit_model or defaults.image_model is missing or disabled in settings.yaml")
+    if model_cfg is not None and not (model_cfg.get("params") or {}).get("llm_vision"):
+        raise SkipCheck(f"{model} has no params.llm_vision; configure an edit-capable model in defaults.image_edit_model")
 
     w, h = EXPECTED_IMAGE_SIZE
-    src_path = artifacts_dir / "image-check.png"
-    if src_path.is_file():
-        src_bytes = src_path.read_bytes()
-    else:
-        buf = io.BytesIO()
-        Image.new("RGB", EXPECTED_IMAGE_SIZE, (220, 30, 30)).save(buf, format="PNG")
-        src_bytes = buf.getvalue()
+    src_bytes = make_edit_fixture()
 
     boundary = f"----image-edit-check-{uuid.uuid4().hex}"
     fields = {
@@ -299,6 +311,7 @@ def main() -> None:
     tts_model = enabled_default(cfg, "tts_model")
     stt_model = enabled_default(cfg, "stt_model")
     image_model = enabled_default(cfg, "image_model")
+    image_edit_model = enabled_default(cfg, "image_edit_model")
     embedding_model = enabled_default(cfg, "embedding_model")
     reranker_model = enabled_default(cfg, "reranker_model")
     decision_model = enabled_default(cfg, "decision_model")
@@ -315,6 +328,7 @@ def main() -> None:
         tts_model,
         stt_model,
         image_model,
+        image_edit_model,
         embedding_model,
         reranker_model,
         decision_model,
@@ -397,7 +411,19 @@ def main() -> None:
         )
 
         image_loaded = run_check(results, "image-gen", lambda: check_image_gen(base_url, api_key, timeout, image_model, artifacts_dir))
-        run_check(results, "image-edit", lambda: check_image_edit(base_url, api_key, timeout, image_model, artifacts_dir))
+        edit_model = image_edit_model or image_model
+        run_check(
+            results,
+            "image-edit",
+            lambda: check_image_edit(
+                base_url,
+                api_key,
+                timeout,
+                edit_model,
+                artifacts_dir,
+                models_cfg.get(edit_model, {}) if edit_model else {},
+            ),
+        )
         prior_light = [m for m in loaded_non_heavy if m != image_model]
         run_check(
             results,
