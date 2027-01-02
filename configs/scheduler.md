@@ -17,3 +17,9 @@ After 120 seconds of waiting, an overdue model has priority at the next safe han
 Each model can have 32 waiting requests in addition to active work. Excess requests receive HTTP 429 and a Retry-After header. The queue is in memory. A disconnect drops pending work. Restarting the service drops requests. Queue waits expire after 900 seconds by default. Backend requests have a one-hour timeout. Logs report queue, load and service seconds per model without prompt text.
 
 Run `python -m unittest discover -s tests` with Python 3.11+, aiohttp, PyYAML and python-dotenv. Compare throughput, longest wait, 95th percentile wait and model switches on the target hardware before tuning.
+
+## ComfyUI
+
+Use the model ID `comfyui` or give the model that alias. Submit jobs over HTTP through `/upstream/comfyui/prompt`. The scheduler returns the prompt receipt immediately and holds the GPU until both the pending and running queues are empty. A disconnect after submission does not release the GPU. Status, history and cancellation calls still work. The backend must expose the standard ComfyUI `/queue` API.
+
+The scheduler checks the queue every half second. If it cannot confirm that ComfyUI is idle, it logs a warning and retries every five seconds. To avoid holding the GPU indefinitely, tracking releases the slot after 12 consecutive failed checks or after `scheduler.workflow_timeout_seconds` (default 3600 seconds). Both limits are configurable. Check backend health before restarting the service. A restart can interrupt an active workflow.

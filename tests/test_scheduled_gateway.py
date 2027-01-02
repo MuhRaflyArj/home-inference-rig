@@ -15,6 +15,8 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.calls = []
         self.release = asyncio.Event()
         self.started = asyncio.Event()
+        self.fail_queue = False
+        self.queue_calls = 0
         inner = web.Application()
         inner.router.add_route("*", "/{tail:.*}", self.backend)
         self.server = TestServer(inner)
@@ -40,6 +42,14 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
     async def backend(self, req):
         self.assertEqual(req.headers["Authorization"], "Bearer private")
         self.calls.append(req.path)
+        if req.path == "/upstream/comfyui/prompt":
+            return web.json_response({"prompt_id": "render"})
+        if req.path == "/upstream/comfyui/queue":
+            self.queue_calls += 1
+            self.started.set()
+            if self.fail_queue:
+                return web.Response(status=500, text="queue unavailable")
+            return web.json_response({"queue_running": [] if self.release.is_set() else [1], "queue_pending": []})
         if req.path == "/running":
             return web.json_response({"running": []})
         if req.path == "/upstream/bad/fail":
@@ -117,3 +127,64 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status, 200)
         self.assertIn("/upstream/b/health", self.calls)
         self.assertIn(b'name="model"', await response.read())
+
+    async def test_async_workflow_holds_gpu_through_polling(self):
+        async with asyncio.timeout(5):
+            resp = await self.client.post("/upstream/comfyui/prompt", json={})
+            self.assertEqual((await resp.json())["prompt_id"], "render")
+            waiting = asyncio.create_task(self.client.get("/upstream/b/chat"))
+            await self.started.wait()
+            history = await self.client.get("/upstream/comfyui/history/render")
+            self.assertEqual(history.status, 200)
+            self.assertNotIn("/upstream/b/health", self.calls)
+            self.release.set()
+            self.assertEqual((await waiting).status, 200)
+            self.assertIn("/upstream/b/health", self.calls)
+
+    async def test_failed_queue_checks_release_slot_after_limit(self):
+        self.fail_queue = True
+        self.gateway.workflow_poll_interval = 0.01
+        self.gateway.workflow_retry_interval = 0.01
+        self.gateway.workflow_max_failures = 2
+        async with asyncio.timeout(2):
+            resp = await self.client.post("/upstream/comfyui/prompt", json={})
+            self.assertEqual((await resp.json())["prompt_id"], "render")
+            waiting = await self.client.get("/upstream/b/chat")
+        self.assertEqual(waiting.status, 200)
+        self.assertGreaterEqual(self.queue_calls, 2)
+
+    async def test_workflow_tracking_timeout_releases_slot(self):
+        self.gateway.workflow_poll_interval = 0.01
+        self.gateway.workflow_timeout = 0.03
+        async with asyncio.timeout(2):
+            resp = await self.client.post("/upstream/comfyui/prompt", json={})
+            self.assertEqual((await resp.json())["prompt_id"], "render")
+            waiting = await self.client.get("/upstream/b/chat")
+        self.assertEqual(waiting.status, 200)
+
+    async def test_only_known_comfyui_read_and_cancel_routes_bypass_queue(self):
+        self.gateway.workflow_poll_interval = 0.01
+        async with asyncio.timeout(5):
+            resp = await self.client.post("/upstream/comfyui/prompt", json={})
+            self.assertEqual((await resp.json())["prompt_id"], "render")
+            await self.started.wait()
+            history = await self.client.get("/comfyui/history/render")
+            self.assertEqual(history.status, 200)
+            blocked = asyncio.create_task(self.client.get("/upstream/comfyui/prompt"))
+            await asyncio.sleep(0.05)
+            self.assertFalse(blocked.done())
+            self.release.set()
+            self.assertEqual((await blocked).status, 200)
+
+    async def test_shutdown_cancels_active_workflow_tracking(self):
+        self.gateway.workflow_poll_interval = 0.01
+        async with asyncio.timeout(2):
+            resp = await self.client.post("/upstream/comfyui/prompt", json={})
+            self.assertEqual((await resp.json())["prompt_id"], "render")
+            await self.started.wait()
+            workflow = self.gateway.workflow
+            self.assertIsNotNone(workflow)
+            await self.gateway.close(None)
+            with self.assertRaises(asyncio.CancelledError):
+                await workflow
+            self.release.set()
